@@ -482,14 +482,10 @@
                                             <i class="fa-solid fa-crosshairs text-[9px]"></i>
                                             <span class="hidden xl:inline">Зараз</span>
                                         </button>
-                                        <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-1.5 py-0.5 bg-purple-500/20 hover:bg-purple-500/40 text-purple-300 hover:text-white text-[10px] font-bold transition-colors flex items-center gap-1 border-r border-bordercolor/80" title="Теоретичний калькулятор (ввід ХП та голоду)">
+                                        <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-1.5 py-0.5 bg-purple-500/20 hover:bg-purple-500/40 text-purple-300 hover:text-white text-[10px] font-bold transition-colors flex items-center gap-1" title="Теоретичний калькулятор (ввід ХП та голоду)">
                                             <span>🔮</span>
                                             <span class="hidden xl:inline">План</span>
                                         </button>
-                                        <a href="./league?nick=${encodeURIComponent(m.username)}" onclick="event.stopPropagation()" class="px-1.5 py-0.5 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 hover:text-white text-[10px] font-bold transition-colors flex items-center gap-1" title="Щотижнева Ліга бійця">
-                                            <span>🏆</span>
-                                            <span class="hidden xl:inline">Ліга</span>
-                                        </a>
                                     </div>
                                 </div>
                                 <div class="text-[10px] text-gray-400 flex items-center gap-1.5 mt-0.5">
@@ -649,12 +645,9 @@
                             <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'realtime')" class="px-2 py-1.5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors border-r border-bordercolor/80" title="Розрахунок за поточними ХП і голодом">
                                 <i class="fa-solid fa-crosshairs text-[10px]"></i><span>Зараз</span>
                             </button>
-                            <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-2 py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors border-r border-bordercolor/80" title="Теоретичний калькулятор (ввід ХП та голоду)">
+                            <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-2 py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors" title="Теоретичний калькулятор (ввід ХП та голоду)">
                                 <span>🔮</span><span>План</span>
                             </button>
-                            <a href="./league?nick=${encodeURIComponent(m.username)}" onclick="event.stopPropagation()" class="px-2 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors" title="Щотижнева Ліга бійця">
-                                <span>🏆</span><span class="hidden sm:inline">Ліга</span>
-                            </a>
                         </div>
                     </div>
 

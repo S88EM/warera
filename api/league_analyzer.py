@@ -172,17 +172,29 @@ class LeagueAnalyzer:
         case1_price = float(consumables.get("case1", 3.89) or 3.89)
         case2_price = float(consumables.get("case2", 27.19) or 27.19)
 
-        async def _fetch_competitor(uid: str):
-            u_task = self.client.call_trpc("user.getUserLite", {"userId": uid})
-            h_task = self.client.call_trpc(
-                "rankingSnapshot.getHistory",
-                {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
-            )
-            u_res, h_res = await asyncio.gather(u_task, h_task, return_exceptions=True)
-            return uid, (u_res if isinstance(u_res, dict) else {}), (h_res if isinstance(h_res, list) else [])
+        async def _fetch_competitor(uid: str, sem: asyncio.Semaphore):
+            async with sem:
+                u_res = await self.client.call_trpc("user.getUserLite", {"userId": uid})
+                if not isinstance(u_res, dict):
+                    await asyncio.sleep(0.25)
+                    u_res = await self.client.call_trpc("user.getUserLite", {"userId": uid})
+                h_res = await self.client.call_trpc(
+                    "rankingSnapshot.getHistory",
+                    {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
+                )
+                if not isinstance(h_res, list):
+                    await asyncio.sleep(0.25)
+                    h_res = await self.client.call_trpc(
+                        "rankingSnapshot.getHistory",
+                        {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
+                    )
+                if not isinstance(u_res, dict):
+                    logger.warning(f"LeagueAnalyzer: failed to fetch user.getUserLite for {uid}")
+                return uid, (u_res if isinstance(u_res, dict) else {}), (h_res if isinstance(h_res, list) else [])
 
+        comp_sem = asyncio.Semaphore(2)
         competitor_results = await asyncio.gather(
-            *[_fetch_competitor(str(r.get("user"))) for r in rows_raw if r.get("user")],
+            *[_fetch_competitor(str(r.get("user")), comp_sem) for r in rows_raw if r.get("user")],
             return_exceptions=True,
         )
         comp_map: Dict[str, Tuple[Dict[str, Any], List[Any]]] = {}
@@ -286,7 +298,9 @@ class LeagueAnalyzer:
             "rows": enriched_rows,
             "updated_at": now_utc.strftime("%H:%M:%S"),
         }
-        self._cache[user_id] = (now_ts, payload)
+        # Only cache if at least one competitor profile was successfully enriched
+        if any(not r["username"].startswith("Player_") for r in enriched_rows):
+            self._cache[user_id] = (now_ts, payload)
         return payload
 
 
