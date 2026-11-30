@@ -246,7 +246,10 @@ class LeagueAnalyzer:
             last_week_dmg, prev_week_dmg, last_week_daily = _extract_weekly_history(h_list, week_start_dt)
 
             last_week_avg_day = round(last_week_dmg / 7.0, 0) if last_week_dmg > 0 else 0.0
-            pace_7d = round(points * (168.0 / elapsed_hours), 0) if points > 0 else 0.0
+            days_completed = int(elapsed_hours // 24.0)
+            today_pill_used = 1 if pill_status in ("ACTIVE", "COOLDOWN") else 0
+            pills_used = max(1, days_completed + today_pill_used) if points > 0 else 0
+            pace_7d = round((points / pills_used) * 7.0, 0) if points > 0 and pills_used > 0 else 0.0
 
             reward_raw = place_rewards[rank - 1] if 0 <= (rank - 1) < len(place_rewards) else None
             reward_money = float((reward_raw or {}).get("money") or 0.0)

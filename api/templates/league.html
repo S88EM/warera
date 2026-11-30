@@ -254,7 +254,7 @@
                     summaryHtml: `⏳ 1-й день тижня (порівняння з минулим тижнем після 24 год)`,
                 };
             }
-            const currAvgDay = Number(row.points || 0) / (eh / 24.0);
+            const currAvgDay = Number(row.pace_7d || 0) / 7.0;
             const lastAvgDay = Number(row.last_week_avg_day || 0);
             if (lastAvgDay <= 0) {
                 if (currAvgDay > 0) {
