@@ -115,7 +115,11 @@
 
     <script>
         let clanMembers = [];
-        let activeNick = localStorage.getItem('warera_league_nick') || '';
+        const urlParams = new URLSearchParams(window.location.search);
+        let activeNick = urlParams.get('nick') || localStorage.getItem('warera_league_nick') || '';
+        if (urlParams.get('nick')) {
+            localStorage.setItem('warera_league_nick', activeNick);
+        }
 
         function getBasePath() {
             return window.location.pathname.replace(/\/(league(\.html)?|clan(\.html)?|index\.html)?\/?$/, '');
