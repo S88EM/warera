@@ -78,9 +78,6 @@
             <div id="leagueTimeInfo" class="text-xs text-gray-400 font-mono"></div>
         </div>
 
-        <!-- Top-3 ROI Target Cards -->
-        <div id="leagueTopCards" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
-
         <!-- Goal Monitoring Under League (Mobile-first 2-card comparison) -->
         <section id="leagueGoalMonitor" class="glass-panel rounded-2xl p-3.5 sm:p-4 border border-blue-500/30 space-y-3 hidden">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -212,7 +209,6 @@
                 activeLeagueData = data;
                 renderLeagueHeader(data);
                 renderGoalMonitor(data);
-                renderTopTargetCards(data);
                 renderLeagueTable(data);
                 renderLeagueMobile(data);
             } catch (err) {
@@ -357,42 +353,6 @@
                     </div>
                 </div>
             `;
-        }
-
-        function renderTopTargetCards(data) {
-            const wrap = document.getElementById('leagueTopCards');
-            if (!wrap) return;
-            const rows = data.rows || [];
-            const top3 = rows.slice(0, 3);
-            const medals = ['🥇 #1 Місце', '🥈 #2 Місце', '🥉 #3 Місце'];
-            const borders = ['border-amber-500/40', 'border-gray-400/40', 'border-orange-500/40'];
-
-            wrap.innerHTML = top3.map((r, i) => `
-                <div class="glass-panel rounded-2xl p-3.5 border ${borders[i]} space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="font-extrabold text-sm text-white">${medals[i]}</span>
-                        <span class="text-xs font-mono font-bold text-emerald-400">~${r.reward_total_coins} Coins</span>
-                    </div>
-                    <div class="text-xs text-gray-300 flex items-center justify-between">
-                        <span>Лідер: <b class="text-white">${r.username}</b></span>
-                        <span class="font-mono text-amber-300 font-bold">${fmtDmg(r.points)}</span>
-                    </div>
-                    <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-bordercolor/60 text-[11px]">
-                        <div>
-                            <div class="text-gray-400">Догнати зараз:</div>
-                            <div class="font-mono font-bold ${r.gap_from_me > 0 ? 'text-rose-300' : 'text-emerald-400'}">
-                                ${r.gap_from_me > 0 ? `+${fmtDmg(r.gap_from_me)}` : 'Ти вже попереду'}
-                            </div>
-                        </div>
-                        <div class="text-right">
-                            <div class="text-gray-400">Минулий тиж. (÷7):</div>
-                            <div class="font-mono font-bold text-sky-300">
-                                ${r.last_week_damage > 0 ? `${fmtDmg(r.last_week_damage)} (${fmtDmg(r.last_week_avg_day)}/д)` : '—'}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
         }
 
         function renderLeagueTable(data) {
