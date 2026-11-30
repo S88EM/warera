@@ -369,6 +369,7 @@ class CombatDamageCalculator:
 
         # 4. Pill Status and Session Duration
         if theoretical_mode:
+            pill_status = "READY"
             session_hours = 8.0
             pill_cost = float(consumable_prices.get("cocain", 34.80))
             has_active_pill = False

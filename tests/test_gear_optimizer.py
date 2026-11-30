@@ -239,3 +239,32 @@ def test_saved_build_recalculates_on_battle_bonus_change_and_tracks_progress(sam
     assert b65["build_planned_damage"] == 1_900_000.0
     assert b65["build_dealt_damage"] == 1_000_000.0
     assert b65["build_progress_pct"] == 52.6
+
+
+def test_optimize_theoretical_mode_ignores_today_damage_and_active_pill(sample_player, mock_market_cache):
+    """Theoretical mode must not fail with UnboundLocalError on pill_status and must ignore today_damage & active pill."""
+    player = dict(sample_player)
+    player["today_damage"] = 1_500_000
+    player["pill_status"] = "ACTIVE"
+    player["pill_remaining_hours"] = 1.0
+    player["health_curr"] = 0.0
+    player["hunger_curr"] = 0.0
+
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        res = GearOptimizer().optimize_set_for_target(
+            player,
+            target_damage=2_000_000,
+            custom_health=150.0,
+            custom_hunger=7.0,
+            theoretical_mode=True,
+        )
+
+    assert res["status"] == "ok"
+    assert res["is_build_locked"] is False
+    assert res["player"]["pill_status"] == "READY"
+    assert res["player"]["has_active_pill"] is False
+    assert res["player"]["pill_remaining_hours"] == 8.0
+    assert res["player"]["health_curr"] == 150.0
+    assert res["player"]["hunger_curr"] == 7.0
+    assert res["target"]["today_damage"] == 0
+    assert res["target"]["deficit_damage"] == 2_000_000
