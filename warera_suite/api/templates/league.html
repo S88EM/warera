@@ -192,8 +192,11 @@
 
             const tbody = document.getElementById('leagueTableBody');
             const mCards = document.getElementById('leagueMobileCards');
-            if (tbody && force) {
-                tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-gray-400"><i class="fa-solid fa-spinner fa-spin text-amber-400 mr-2"></i> Оновлюємо дані 10 гравців...</td></tr>`;
+            if (tbody) {
+                tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-amber-300 font-medium"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Йде збір даних ліги (~2–4 сек)...</td></tr>`;
+            }
+            if (mCards) {
+                mCards.innerHTML = `<div class="glass-panel rounded-xl p-6 text-center text-amber-300 text-xs font-medium"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Йде збір даних ліги (~2–4 сек)...</div>`;
             }
 
             try {

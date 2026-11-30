@@ -148,9 +148,18 @@ class LeagueAnalyzer:
             if (now_ts - cached_ts) < self.CACHE_TTL_SECONDS:
                 return cached_payload
 
-        league_raw = await self.client.call_trpc("league.getUserLeague", {"userId": user_id})
+        league_raw = None
+        for attempt in range(3):
+            league_raw = await self.client.call_trpc("league.getUserLeague", {"userId": user_id})
+            if isinstance(league_raw, dict) and league_raw.get("rows"):
+                break
+            if attempt < 2:
+                await asyncio.sleep(0.45)
+
+        if league_raw is None:
+            return {"status": "error", "message": "API гри тимчасово перевантажене — оновіть через 2–3 секунди"}
         if not isinstance(league_raw, dict) or not league_raw.get("rows"):
-            return {"status": "error", "message": "Ліга не знайдена або ще не сформована"}
+            return {"status": "error", "message": "Ліга ще не сформована для цього бійця"}
 
         now_utc = datetime.now(timezone.utc)
         week_ends_dt = _parse_iso_utc(league_raw.get("weekEndsAt"))
