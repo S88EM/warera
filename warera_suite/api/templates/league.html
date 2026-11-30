@@ -264,13 +264,13 @@
             }
             const diffPct = Math.round(((currAvgDay - lastAvgDay) / lastAvgDay) * 100);
             const tip = `Зараз: ${fmtDmg(currAvgDay)}/д vs мин. тиж.: ${fmtDmg(lastAvgDay)}/д`;
-            if (diffPct > 15) {
+            if (diffPct > 10) {
                 return {
                     badgeHtml: `<span class="text-[9px] px-1.5 py-0.2 rounded bg-orange-950/80 text-orange-300 border border-orange-700/50 font-mono font-bold" title="${tip}">🔥 +${diffPct}%</span>`,
                     summaryHtml: `🔥 Б'є на <b class="text-orange-300">+${diffPct}% активніше</b>, ніж мин. тижня (${fmtDmg(currAvgDay)}/д vs ${fmtDmg(lastAvgDay)}/д)`,
                 };
             }
-            if (diffPct < -15) {
+            if (diffPct < -10) {
                 return {
                     badgeHtml: `<span class="text-[9px] px-1.5 py-0.2 rounded bg-slate-800/80 text-sky-300 border border-slate-700/60 font-mono" title="${tip}">💤 ${diffPct}%</span>`,
                     summaryHtml: `💤 Збавив темп на <b class="text-sky-300">${diffPct}%</b> (${fmtDmg(currAvgDay)}/д vs ${fmtDmg(lastAvgDay)}/д)`,
