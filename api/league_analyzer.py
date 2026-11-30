@@ -183,22 +183,27 @@ class LeagueAnalyzer:
 
         async def _fetch_competitor(uid: str, sem: asyncio.Semaphore):
             async with sem:
-                u_res = await self.client.call_trpc("user.getUserById", {"userId": uid})
-                if not isinstance(u_res, dict):
-                    await asyncio.sleep(0.25)
+                u_res = None
+                for attempt, delay in enumerate((0.35, 0.8, 1.2)):
                     u_res = await self.client.call_trpc("user.getUserById", {"userId": uid})
-                h_res = await self.client.call_trpc(
-                    "rankingSnapshot.getHistory",
-                    {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
-                )
-                if not isinstance(h_res, list):
-                    await asyncio.sleep(0.25)
+                    if isinstance(u_res, dict) and u_res.get("username"):
+                        break
+                    await asyncio.sleep(delay)
+                if not (isinstance(u_res, dict) and u_res.get("username")):
+                    u_res = await self.client.call_trpc("user.getUserLite", {"userId": uid})
+
+                h_res = None
+                for attempt, delay in enumerate((0.3, 0.7)):
                     h_res = await self.client.call_trpc(
                         "rankingSnapshot.getHistory",
                         {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
                     )
+                    if isinstance(h_res, list):
+                        break
+                    await asyncio.sleep(delay)
+
                 if not isinstance(u_res, dict):
-                    logger.warning(f"LeagueAnalyzer: failed to fetch user.getUserById for {uid}")
+                    logger.warning(f"LeagueAnalyzer: failed to fetch user profile for {uid}")
                 return uid, (u_res if isinstance(u_res, dict) else {}), (h_res if isinstance(h_res, list) else [])
 
         comp_sem = asyncio.Semaphore(2)
@@ -307,8 +312,8 @@ class LeagueAnalyzer:
             "rows": enriched_rows,
             "updated_at": now_utc.strftime("%H:%M:%S"),
         }
-        # Only cache if at least one competitor profile was successfully enriched
-        if any(not r["username"].startswith("Player_") for r in enriched_rows):
+        # Only cache if all competitor profiles were successfully enriched
+        if enriched_rows and all(not r["username"].startswith("Player_") for r in enriched_rows):
             self._cache[user_id] = (now_ts, payload)
         return payload
 
