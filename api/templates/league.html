@@ -281,30 +281,40 @@
             const remDays = Math.max(0.25, (Number(data.remaining_hours) || 24) / 24.0);
             const remDaysLabel = remDays >= 1 ? `${remDays.toFixed(1)} дн` : `${Math.round(data.remaining_hours || 0)} год`;
 
-            // 1. По факту зараз: скільки ще треба до поточного результату суперника
+            // 1. По факту зараз: суперник, який зараз на вибраному місці (#1 / #2 / #3 за поточними очками)
             const factRemainingWeek = Math.max(0, Number(targetRow.points || 0) - mePoints);
             const factPerDay = factRemainingWeek / remDays;
 
-            // 2. В теорії: орієнтир фінішу суперника (макс. з минулого тижня, темпу 7д та поточних очок)
-            const theoTotalWeek = Math.max(
-                Number(targetRow.last_week_damage || 0),
-                Number(targetRow.pace_7d || 0),
-                Number(targetRow.points || 0)
-            );
+            // 2. В теорії: сортуємо всіх гравців ліги за прогнозом фінішу (max з минулого тижня, темпу 7д і поточних очок)
+            // Щоб #1 в теорії завжди був найсильнішим прогнозом, #2 — другим, #3 — третім!
+            const withTheo = rows
+                .filter(r => !r.is_me)
+                .map(r => ({
+                    ...r,
+                    theoFinish: Math.max(
+                        Number(r.last_week_damage || 0),
+                        Number(r.pace_7d || 0),
+                        Number(r.points || 0)
+                    ),
+                }))
+                .sort((a, b) => b.theoFinish - a.theoFinish);
+
+            const theoTargetRow = withTheo[targetRow.rank - 1] || withTheo[0] || targetRow;
+            const theoTotalWeek = Number(theoTargetRow.theoFinish || 0);
             const theoRemainingWeek = Math.max(0, theoTotalWeek - mePoints);
             const theoPerDay = theoRemainingWeek / remDays;
 
             if (subEl) {
-                subEl.innerHTML = `Ціль: <b class="text-white">#${targetRow.rank} ${targetRow.username}</b> • Вже набито тобою: <span class="text-emerald-400 font-mono font-bold">${fmtDmg(mePoints)}</span> • Залишок тижня: <span class="text-amber-300 font-mono">${remDaysLabel}</span>`;
+                subEl.innerHTML = `Місце <b>#${targetRow.rank}</b> • Вже набито тобою: <span class="text-emerald-400 font-mono font-bold">${fmtDmg(mePoints)}</span> • Залишок тижня: <span class="text-amber-300 font-mono">${remDaysLabel}</span>`;
             }
 
             cardsEl.innerHTML = `
                 <div class="rounded-xl p-3.5 bg-darkbg/80 border border-emerald-500/30 space-y-2.5">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="text-xs font-extrabold text-emerald-300 uppercase tracking-wide flex items-center gap-1.5">
                             <i class="fa-solid fa-bolt"></i> По факту зараз
                         </span>
-                        <span class="text-[10px] text-gray-400 font-mono">до ${fmtDmg(targetRow.points)}</span>
+                        <span class="text-[10px] text-gray-400 font-mono truncate">${targetRow.username} • ${fmtDmg(targetRow.points)}</span>
                     </div>
                     <div class="grid grid-cols-2 gap-3 pt-1 border-t border-bordercolor/50">
                         <div>
@@ -323,11 +333,11 @@
                 </div>
 
                 <div class="rounded-xl p-3.5 bg-darkbg/80 border border-purple-500/30 space-y-2.5">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                         <span class="text-xs font-extrabold text-purple-300 uppercase tracking-wide flex items-center gap-1.5">
                             <span>🔮</span> В теорії (прогноз)
                         </span>
-                        <span class="text-[10px] text-gray-400 font-mono">фініш ~${fmtDmg(theoTotalWeek)}</span>
+                        <span class="text-[10px] text-gray-400 font-mono truncate">${theoTargetRow.username} • ~${fmtDmg(theoTotalWeek)}</span>
                     </div>
                     <div class="grid grid-cols-2 gap-3 pt-1 border-t border-bordercolor/50">
                         <div>
