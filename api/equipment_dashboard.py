@@ -438,6 +438,22 @@ async def handle_battles(request: web.Request) -> web.Response:
         return web.json_response(cached)
 
 
+async def handle_league(request: web.Request) -> web.Response:
+    from league_analyzer import get_shared_league_analyzer
+
+    user_id = request.query.get("user_id") or None
+    nick = request.query.get("nick") or None
+    force = request.query.get("force", "0").lower() in ("1", "true", "yes")
+    analyzer = get_shared_league_analyzer()
+    try:
+        data = await analyzer.get_user_league_intel(user_id=user_id, username=nick, force=force)
+        status_code = 200 if data.get("status") == "ok" else 400
+        return web.json_response(data, status=status_code)
+    except Exception as e:
+        logger.error(f"Error in handle_league: {e}")
+        return web.json_response({"status": "error", "message": str(e)}, status=500)
+
+
 async def handle_contracts(request: web.Request) -> web.Response:
     from battle_analyzer import get_shared_battle_analyzer
     analyzer = get_shared_battle_analyzer()
@@ -585,6 +601,11 @@ async def handle_html_views(request: web.Request) -> web.Response:
         import battle_dashboard
         return web.Response(text=battle_dashboard.DASHBOARD_HTML, content_type="text/html", charset="utf-8")
 
+    # 2b. Weekly League Calculator Standalone View
+    if path.endswith("/league") or path.endswith("/league.html"):
+        from template_loader import get_template
+        return web.Response(text=get_template("league.html"), content_type="text/html", charset="utf-8")
+
     # 3. Privacy Shield: Clan domain redirected away from private scanner view
     if is_clan_domain:
         raise web.HTTPFound(location="./")
@@ -616,6 +637,7 @@ def create_app(app_instance: Optional[Any] = None) -> web.Application:
     app.router.add_post(r"/{prefix:.*}api/clan/targets", handle_clan_targets_set)
     app.router.add_get(r"/{prefix:.*}api/clan", handle_clan)
     app.router.add_get(r"/{prefix:.*}api/calculator", handle_calculator)
+    app.router.add_get(r"/{prefix:.*}api/league", handle_league)
     app.router.add_get(r"/{prefix:.*}api/battles", handle_battles)
     app.router.add_get(r"/{prefix:.*}api/contracts", handle_contracts)
     app.router.add_get(r"/{prefix:.*}api/bounties", handle_contracts)
