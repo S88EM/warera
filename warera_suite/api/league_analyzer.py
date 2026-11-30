@@ -174,10 +174,10 @@ class LeagueAnalyzer:
 
         async def _fetch_competitor(uid: str, sem: asyncio.Semaphore):
             async with sem:
-                u_res = await self.client.call_trpc("user.getUserLite", {"userId": uid})
+                u_res = await self.client.call_trpc("user.getUserById", {"userId": uid})
                 if not isinstance(u_res, dict):
                     await asyncio.sleep(0.25)
-                    u_res = await self.client.call_trpc("user.getUserLite", {"userId": uid})
+                    u_res = await self.client.call_trpc("user.getUserById", {"userId": uid})
                 h_res = await self.client.call_trpc(
                     "rankingSnapshot.getHistory",
                     {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
@@ -189,7 +189,7 @@ class LeagueAnalyzer:
                         {"entityId": uid, "rankingType": "weeklyUserDamages", "range": "30d"},
                     )
                 if not isinstance(u_res, dict):
-                    logger.warning(f"LeagueAnalyzer: failed to fetch user.getUserLite for {uid}")
+                    logger.warning(f"LeagueAnalyzer: failed to fetch user.getUserById for {uid}")
                 return uid, (u_res if isinstance(u_res, dict) else {}), (h_res if isinstance(h_res, list) else [])
 
         comp_sem = asyncio.Semaphore(2)

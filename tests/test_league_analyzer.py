@@ -42,7 +42,7 @@ async def test_league_analyzer_enriches_rows_and_rewards():
                     {"money": 151, "case1": 5, "case2": 1},
                 ],
             }
-        if endpoint == "user.getUserLite":
+        if endpoint in ("user.getUserById", "user.getUserLite"):
             uid = payload["userId"]
             return {
                 "username": "Leader" if uid == "u1" else "Luc1fer",
