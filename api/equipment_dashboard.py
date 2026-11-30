@@ -346,6 +346,21 @@ async def handle_calculator(request: web.Request) -> web.Response:
         except ValueError:
             custom_rank_bonus = None
 
+        # Optional theoretical simulation mode & custom HP/Hunger
+        theoretical_mode = request.query.get("theoretical", "0").lower() in ("1", "true", "yes")
+
+        health_param = request.query.get("health")
+        try:
+            custom_health = max(0.0, float(health_param)) if health_param is not None and health_param != "" else None
+        except ValueError:
+            custom_health = None
+
+        hunger_param = request.query.get("hunger")
+        try:
+            custom_hunger = max(0.0, float(hunger_param)) if hunger_param is not None and hunger_param != "" else None
+        except ValueError:
+            custom_hunger = None
+
         # Check if caller wants to respect locked build or force unlock
         unlock_req = request.query.get("unlock", "0").lower() in ("1", "true", "yes")
         locked_param = request.query.get("locked")
@@ -354,7 +369,7 @@ async def handle_calculator(request: web.Request) -> web.Response:
         is_build_locked = bool(target_member.get("is_build_locked", False)) if target_member else False
         if locked_param is not None:
             is_build_locked = locked_param.lower() in ("1", "true", "yes")
-        if unlock_req:
+        if unlock_req or theoretical_mode:
             is_build_locked = False
             saved_build = None
 
@@ -369,6 +384,9 @@ async def handle_calculator(request: web.Request) -> web.Response:
             battle_bonus=battle_bonus,
             custom_rank_bonus=custom_rank_bonus,
             custom_prestige=custom_prestige,
+            custom_health=custom_health,
+            custom_hunger=custom_hunger,
+            theoretical_mode=theoretical_mode,
             live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
             saved_build=saved_build if is_build_locked else None,
             is_build_locked=is_build_locked,
@@ -385,6 +403,11 @@ async def handle_calculator(request: web.Request) -> web.Response:
                 selected_ammo=selected_ammo,
                 custom_food_key=custom_food_key,
                 battle_bonus=battle_bonus,
+                custom_rank_bonus=custom_rank_bonus,
+                custom_prestige=custom_prestige,
+                custom_health=custom_health,
+                custom_hunger=custom_hunger,
+                theoretical_mode=theoretical_mode,
                 live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
             )
         return web.json_response({

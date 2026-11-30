@@ -450,6 +450,10 @@
 
             const pillPct = m.pill_status === 'ACTIVE' ? Math.max(0, Math.min(100, Math.round(((m.pill_remaining_hours || 0) / 8.0) * 100))) : 0;
             const rowHighlight = isRecentlyChanged ? 'bg-amber-950/15 ring-1 ring-inset ring-amber-400/50' : '';
+            const hpCurr = Math.round(m.health_curr ?? 0);
+            const hpMax = Math.round(m.health_max ?? 0);
+            const hungerCurr = Number((m.hunger_curr ?? 0).toFixed(1));
+            const hungerMax = Number((m.hunger_max ?? 0).toFixed(1));
 
             return `
                 <tr class="hover:bg-hoverbg/50 transition-colors group ${rowHighlight}">
@@ -471,10 +475,18 @@
                                 <div class="font-bold text-white text-xs flex items-center gap-1.5">
                                     <span>${m.username}</span>
                                     <span class="text-[10px] px-1 rounded bg-gray-800 text-yellow-400 border border-bordercolor font-mono">Lv.${m.level}</span>
-                                    <button data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user))" class="px-1.5 py-0.5 rounded-md bg-blue-500/20 hover:bg-blue-500/40 border border-blue-500/40 text-blue-300 hover:text-white text-[10px] font-bold transition-all ml-0.5 flex items-center gap-1" title="Калькулятор спорядження">
-                                        <i class="fa-solid fa-crosshairs text-[9px]"></i>
-                                        <span class="hidden xl:inline">Ціль</span>
-                                    </button>
+                                    <span class="text-[10px] px-1 rounded bg-rose-950/60 text-rose-300 border border-rose-800/40 font-mono" title="Поточне здоров'я">❤️ ${hpCurr}/${hpMax}</span>
+                                    <span class="text-[10px] px-1 rounded bg-amber-950/60 text-amber-300 border border-amber-800/40 font-mono" title="Поточний голод">🥪 ${hungerCurr}/${hungerMax}</span>
+                                    <div class="inline-flex items-center rounded-md border border-bordercolor overflow-hidden ml-0.5 bg-darkbg/80">
+                                        <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'realtime')" class="px-1.5 py-0.5 bg-blue-500/20 hover:bg-blue-500/40 text-blue-300 hover:text-white text-[10px] font-bold transition-colors flex items-center gap-1 border-r border-bordercolor/80" title="Розрахунок за поточними ХП і голодом">
+                                            <i class="fa-solid fa-crosshairs text-[9px]"></i>
+                                            <span class="hidden xl:inline">Зараз</span>
+                                        </button>
+                                        <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-1.5 py-0.5 bg-purple-500/20 hover:bg-purple-500/40 text-purple-300 hover:text-white text-[10px] font-bold transition-colors flex items-center gap-1" title="Теоретичний калькулятор (ввід ХП та голоду)">
+                                            <span>🔮</span>
+                                            <span class="hidden xl:inline">План</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <div class="text-[10px] text-gray-400 flex items-center gap-1.5 mt-0.5">
                                     <span class="${roleColor}">${m.role_label}</span>
@@ -603,6 +615,11 @@
             else if (m.pill_status === 'READY') pillBadgeClass = 'bg-blue-950/80 text-blue-300 border-blue-700/60 font-semibold';
             else if (m.pill_status === 'COOLDOWN') pillBadgeClass = 'bg-rose-950/80 text-rose-300 border-rose-700/60 font-semibold';
 
+            const hpCurr = Math.round(m.health_curr ?? 0);
+            const hpMax = Math.round(m.health_max ?? 0);
+            const hungerCurr = Number((m.hunger_curr ?? 0).toFixed(1));
+            const hungerMax = Number((m.hunger_max ?? 0).toFixed(1));
+
             return `
                 <div class="glass-panel rounded-2xl border ${isRecentlyChanged ? 'border-amber-400/60 bg-amber-950/15' : 'border-bordercolor/80'} p-3 shadow-lg flex flex-col gap-2.5">
                     <div class="flex items-center justify-between gap-2">
@@ -615,16 +632,23 @@
                                 <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${onlineDot} border-2 border-cardbg"></span>
                             </div>
                             <div class="min-w-0">
-                                <div class="flex items-center gap-1.5">
+                                <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-extrabold text-white text-sm truncate">${m.username}</span>
                                     <span class="text-[10px] px-1 rounded bg-gray-800 text-yellow-400 border border-bordercolor font-mono">Lv.${m.level}</span>
+                                    <span class="text-[10px] px-1 rounded bg-rose-950/60 text-rose-300 border border-rose-800/40 font-mono" title="Поточне здоров'я">❤️ ${hpCurr}/${hpMax}</span>
+                                    <span class="text-[10px] px-1 rounded bg-amber-950/60 text-amber-300 border border-amber-800/40 font-mono" title="Поточний голод">🥪 ${hungerCurr}/${hungerMax}</span>
                                 </div>
                                 <div class="text-[10px] text-gray-400 truncate">${m.role_label} · ${m.build_label} · ${m.last_seen_label}</div>
                             </div>
                         </div>
-                        <button data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user))" class="px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-blue-300 text-xs font-bold shrink-0 flex items-center gap-1">
-                            <i class="fa-solid fa-crosshairs text-[10px]"></i> Ціль
-                        </button>
+                        <div class="inline-flex items-center rounded-lg border border-bordercolor overflow-hidden shrink-0 bg-darkbg/80">
+                            <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'realtime')" class="px-2 py-1.5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors border-r border-bordercolor/80" title="Розрахунок за поточними ХП і голодом">
+                                <i class="fa-solid fa-crosshairs text-[10px]"></i><span>Зараз</span>
+                            </button>
+                            <button type="button" data-user="${encodeURIComponent(m.username)}" onclick="event.stopPropagation(); openTargetCalculator(decodeURIComponent(this.dataset.user), 'theoretical')" class="px-2 py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 hover:text-white text-[11px] font-bold flex items-center gap-1 transition-colors" title="Теоретичний калькулятор (ввід ХП та голоду)">
+                                <span>🔮</span><span>План</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- 3 Key Combat Fields: Pill Status, Salvo 8h, Today / 7d -->
@@ -796,6 +820,7 @@
         // ================= TARGET DAMAGE & GEAR CALCULATOR MODAL LOGIC =================
         let activeCalcMember = null;
         let activeCalcData = null;
+        let activeCalcMode = 'realtime'; // 'realtime' | 'theoretical'
         let activeCalcTarget = 2000000;
         let activeCalcAmmo = 'auto';
         let activeCalcFood = 'auto';
@@ -809,7 +834,41 @@
         let activeCalcRankBonus = 0;
         let calcPrestigeDebounce = null;
         let calcRankBonusDebounce = null;
+        let activeCalcHealth = 0;
+        let activeCalcHunger = 0;
+        let calcHealthDebounce = null;
+        let calcHungerDebounce = null;
         let calcRequestSeq = 0;
+
+        function onCalcHealthInput(val) {
+            const parsed = parseFloat(val);
+            activeCalcHealth = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+            if (calcHealthDebounce) clearTimeout(calcHealthDebounce);
+            calcHealthDebounce = setTimeout(() => fetchCalculatorPlan(true), 250);
+        }
+
+        function onCalcHungerInput(val) {
+            const parsed = parseFloat(val);
+            activeCalcHunger = isNaN(parsed) || parsed < 0 ? 0 : parsed;
+            if (calcHungerDebounce) clearTimeout(calcHungerDebounce);
+            calcHungerDebounce = setTimeout(() => fetchCalculatorPlan(true), 250);
+        }
+
+        function setCalcMaxHealth() {
+            if (!activeCalcMember) return;
+            activeCalcHealth = Math.round(activeCalcMember.health_max || 150);
+            const el = document.getElementById('calcHealthInput');
+            if (el) el.value = activeCalcHealth;
+            fetchCalculatorPlan(true);
+        }
+
+        function setCalcMaxHunger() {
+            if (!activeCalcMember) return;
+            activeCalcHunger = Number((activeCalcMember.hunger_max || 7).toFixed(1));
+            const el = document.getElementById('calcHungerInput');
+            if (el) el.value = activeCalcHunger;
+            fetchCalculatorPlan(true);
+        }
 
         function getPillBadgeClass(status) {
             if (status === 'ACTIVE') return 'bg-purple-950/80 text-purple-300 border-purple-700/60 font-semibold';
@@ -935,7 +994,7 @@
             }, 350);
         }
 
-        function openTargetCalculator(username) {
+        function openTargetCalculator(username, mode = 'realtime') {
             if (!clanData || !clanData.members) return;
             const m = clanData.members.find(x => x.username.toLowerCase() === (username || '').toLowerCase());
             if (!m) {
@@ -944,6 +1003,9 @@
             }
 
             activeCalcMember = m;
+            activeCalcMode = mode === 'theoretical' ? 'theoretical' : 'realtime';
+            const isTheo = activeCalcMode === 'theoretical';
+
             activeCalcTarget = Number(m.target_damage) || 2000000;
             activeCalcAmmo = m.target_ammo || 'auto';
             activeCalcFood = m.target_food || (m.target_use_fish ? 'cookedFish' : 'auto');
@@ -951,8 +1013,30 @@
             activeCalcBonus = (typeof m.target_battle_bonus === 'number') ? m.target_battle_bonus : ((typeof customBattleBonus === 'number' && !isNaN(customBattleBonus)) ? customBattleBonus : 84);
             activeCalcPrestige = (typeof m.target_prestige === 'number') ? m.target_prestige : (m.prestige || (m.leveling && m.leveling.prestige) || 0);
             activeCalcRankBonus = (typeof m.target_rank_bonus === 'number') ? m.target_rank_bonus : ((typeof m.rank_bonus_pct === 'number') ? m.rank_bonus_pct : (m.skills?.attack?.militaryRankPercent || 0));
-            activeIsBuildLocked = !!m.is_build_locked;
-            activeSelectedStrat = m.saved_build || null;
+            activeIsBuildLocked = isTheo ? false : !!m.is_build_locked;
+            activeSelectedStrat = isTheo ? null : (m.saved_build || null);
+
+            // Default theoretical resources to full bars (tomorrow's fresh session)
+            activeCalcHealth = Math.round(m.health_max || 150);
+            activeCalcHunger = Number((m.hunger_max || 7).toFixed(1));
+            const healthInput = document.getElementById('calcHealthInput');
+            if (healthInput) healthInput.value = activeCalcHealth;
+            const hungerInput = document.getElementById('calcHungerInput');
+            if (hungerInput) hungerInput.value = activeCalcHunger;
+
+            // Toggle mode-specific UI elements
+            const theoBox = document.getElementById('calcTheoreticalResourcesBox');
+            if (theoBox) theoBox.classList.toggle('hidden', !isTheo);
+            const modeBadge = document.getElementById('calcModeBadge');
+            if (modeBadge) modeBadge.classList.toggle('hidden', !isTheo);
+            const btnSaveDesk = document.getElementById('btnSaveTarget');
+            if (btnSaveDesk) btnSaveDesk.classList.toggle('hidden', isTheo);
+            const btnCloseDesk = document.getElementById('btnCloseTheoreticalDesktop');
+            if (btnCloseDesk) btnCloseDesk.classList.toggle('hidden', !isTheo);
+            const btnSaveMob = document.getElementById('btnSaveTargetMobile');
+            if (btnSaveMob) btnSaveMob.classList.toggle('hidden', isTheo);
+            const btnCloseMob = document.getElementById('btnCloseTheoreticalMobile');
+            if (btnCloseMob) btnCloseMob.classList.toggle('hidden', !isTheo);
 
             // Populate header details safely
             const nameEl = document.getElementById('calcUserName');
@@ -1121,7 +1205,10 @@
 
             try {
                 const basePath = window.location.pathname.replace(/\/(clan(\.html)?|\index\.html)?\/?$/, '');
-                const lockQuery = forceUnlock ? '&unlock=1' : (activeIsBuildLocked ? '&locked=1' : '');
+                const isTheo = activeCalcMode === 'theoretical';
+                const lockQuery = isTheo
+                    ? `&theoretical=1&health=${encodeURIComponent(activeCalcHealth)}&hunger=${encodeURIComponent(activeCalcHunger)}`
+                    : (forceUnlock ? '&unlock=1' : (activeIsBuildLocked ? '&locked=1' : ''));
                 const url = `${basePath ? `${basePath}/` : '/'}api/calculator?nick=${encodeURIComponent(activeCalcMember.username)}&target=${activeCalcTarget}&ammo=${activeCalcAmmo}&food=${activeCalcFood}&bonus=${activeCalcBonus}&prestige=${activeCalcPrestige}&rank_bonus=${activeCalcRankBonus}&weapon=${activeCalcWeapon}${lockQuery}`;
 
                 const resp = await fetch(url);
@@ -1135,12 +1222,12 @@
                 }
 
                 activeCalcData = data.result;
-                activeIsBuildLocked = !!activeCalcData.is_build_locked;
+                activeIsBuildLocked = isTheo ? false : !!activeCalcData.is_build_locked;
                 activeSelectedStrat = activeCalcData.best_strategy;
                 renderCalculatorUI(activeCalcData);
 
-                // Auto-lock freshly calculated build so reopening the modal keeps the exact same build
-                if (!activeIsBuildLocked && activeSelectedStrat) {
+                // Auto-lock freshly calculated build in realtime mode so reopening the modal keeps the exact same build
+                if (!isTheo && !activeIsBuildLocked && activeSelectedStrat) {
                     await saveCurrentTarget(false, true);
                 }
             } catch (err) {

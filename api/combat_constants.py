@@ -154,6 +154,8 @@ def extract_player_combat_profile(
     player_member: Dict[str, Any],
     custom_rank_bonus: Optional[float] = None,
     custom_prestige: Optional[int] = None,
+    custom_health: Optional[float] = None,
+    custom_hunger: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Extracts normalized player stats, pools, rank multiplier, and prestige SPs."""
     uname = player_member.get("username", "Боєць")
@@ -177,11 +179,21 @@ def extract_player_combat_profile(
         )
 
     health_max = float(player_member.get("health_max") or skills.get("health", {}).get("total", 150))
-    health_curr = float(player_member.get("health_curr") or skills.get("health", {}).get("currentBarValue", health_max))
+    if custom_health is not None:
+        health_curr = max(0.0, float(custom_health))
+    elif player_member.get("health_curr") is not None:
+        health_curr = max(0.0, float(player_member["health_curr"]))
+    else:
+        health_curr = float(skills.get("health", {}).get("currentBarValue", health_max))
     health_regen = float(player_member.get("health_regen") or skills.get("health", {}).get("hourlyBarRegen", 15.0))
 
     hunger_max = float(player_member.get("hunger_max") or skills.get("hunger", {}).get("total", 7))
-    hunger_curr = float(player_member.get("hunger_curr") or skills.get("hunger", {}).get("currentBarValue", hunger_max))
+    if custom_hunger is not None:
+        hunger_curr = max(0.0, float(custom_hunger))
+    elif player_member.get("hunger_curr") is not None:
+        hunger_curr = max(0.0, float(player_member["hunger_curr"]))
+    else:
+        hunger_curr = float(skills.get("hunger", {}).get("currentBarValue", hunger_max))
     hunger_regen = float(player_member.get("hunger_regen") or skills.get("hunger", {}).get("hourlyBarRegen", 0.7))
 
     return {

@@ -384,6 +384,7 @@
                             <span id="calcUserLevel" class="text-[11px] px-1.5 py-0.5 rounded bg-gray-800 text-yellow-400 border border-bordercolor font-mono">Lv.0</span>
                             <span id="calcUserRank" class="text-[11px] text-gray-400 font-mono">Ранг 0</span>
                             <span id="calcPrestigeBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono">Престиж 0</span>
+                            <span id="calcModeBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-200 border border-purple-500/60 font-bold">🔮 План (На завтра)</span>
                         </div>
                         <div class="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5 flex-wrap">
                             <span id="calcPillBadge" class="px-1.5 py-0.2 rounded text-[10px] border">Таблетка</span>
@@ -417,6 +418,33 @@
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                     <!-- LEFT COLUMN: Controls -->
                     <div id="calcLeftCol" class="hidden lg:block lg:col-span-5 space-y-3 bg-cardbg/60 p-3.5 sm:p-4 rounded-xl border border-bordercolor/80">
+                        <!-- 0. Theoretical Resources (Only in 'theoretical' mode) -->
+                        <div id="calcTheoreticalResourcesBox" class="hidden space-y-2 p-3 rounded-xl bg-purple-950/30 border border-purple-500/40">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-purple-200 text-[11px] font-bold uppercase flex items-center gap-1.5">
+                                    <span>🔮</span> Ресурси для симуляції
+                                </span>
+                                <span class="text-[10px] text-purple-300/80 font-mono">8 год • нова таблетка</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-rose-300 text-[10px] font-bold uppercase">❤️ HP</label>
+                                        <button type="button" onclick="setCalcMaxHealth()" class="px-1.5 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-700/50 text-[9px] font-mono font-bold">Max</button>
+                                    </div>
+                                    <input type="number" id="calcHealthInput" min="0" step="1" class="w-full bg-darkbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-rose-200 font-mono text-xs font-bold focus:outline-none focus:border-purple-400" oninput="onCalcHealthInput(this.value)">
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-amber-300 text-[10px] font-bold uppercase">🥪 Голод</label>
+                                        <button type="button" onclick="setCalcMaxHunger()" class="px-1.5 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-700/50 text-[9px] font-mono font-bold">Max</button>
+                                    </div>
+                                    <input type="number" id="calcHungerInput" min="0" step="0.5" class="w-full bg-darkbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-amber-200 font-mono text-xs font-bold focus:outline-none focus:border-purple-400" oninput="onCalcHungerInput(this.value)">
+                                </div>
+                            </div>
+                            <div class="text-[10px] text-gray-400">Сьогоднішній урон та поточна таблетка ігноруються.</div>
+                        </div>
+
                         <!-- 1. Target Damage + Quick Chips -->
                         <div class="space-y-1.5">
                             <label class="text-gray-400 text-[11px] font-bold uppercase block">Бажаний урон</label>
@@ -513,9 +541,12 @@
                         <!-- 5. Status Banner & Sticky Save Button -->
                         <div id="calcStatusBanner" class="p-2.5 rounded-lg bg-darkbg/90 border border-blue-500/20 text-gray-300 text-[11px] flex flex-wrap items-center justify-between gap-2"></div>
 
-                        <div class="hidden lg:block sticky bottom-0 pt-1 bg-[#121725]/95">
+                        <div id="calcDesktopSaveWrap" class="hidden lg:block sticky bottom-0 pt-1 bg-[#121725]/95">
                             <button onclick="saveCurrentTarget()" id="btnSaveTarget" class="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5">
                                 <i class="fa-solid fa-floppy-disk"></i> <span>Зберегти ціль і закрити</span>
+                            </button>
+                            <button onclick="closeTargetCalculator()" id="btnCloseTheoreticalDesktop" class="hidden w-full min-h-[44px] py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold text-xs transition-all border border-bordercolor flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-xmark"></i> <span>Закрити симулятор</span>
                             </button>
                         </div>
                     </div>
@@ -568,8 +599,11 @@
 
             <!-- Mobile Sticky Save Footer (always accessible on <1024px) -->
             <div class="lg:hidden px-3 py-2.5 border-t border-bordercolor bg-[#0e131f]/95 shrink-0">
-                <button onclick="saveCurrentTarget()" class="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5">
+                <button id="btnSaveTargetMobile" onclick="saveCurrentTarget()" class="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5">
                     <i class="fa-solid fa-floppy-disk"></i> <span>Зберегти ціль і закрити</span>
+                </button>
+                <button id="btnCloseTheoreticalMobile" onclick="closeTargetCalculator()" class="hidden w-full min-h-[44px] py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold text-xs transition-all border border-bordercolor flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-xmark"></i> <span>Закрити симулятор</span>
                 </button>
             </div>
         </div>

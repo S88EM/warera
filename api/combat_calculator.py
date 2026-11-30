@@ -294,6 +294,9 @@ class CombatDamageCalculator:
         battle_bonus: float = 50.0,
         custom_rank_bonus: Optional[float] = None,
         custom_prestige: Optional[int] = None,
+        custom_health: Optional[float] = None,
+        custom_hunger: Optional[float] = None,
+        theoretical_mode: bool = False,
         live_consumables: Optional[Dict[str, float]] = None,
     ) -> Dict[str, Any]:
         """
@@ -330,12 +333,22 @@ class CombatDamageCalculator:
 
         # 1. Health & Regeneration
         health_max = float(player_member.get("health_max") or skills.get("health", {}).get("total", 150))
-        health_curr = float(player_member.get("health_curr") or skills.get("health", {}).get("currentBarValue", health_max))
+        if custom_health is not None:
+            health_curr = max(0.0, float(custom_health))
+        elif player_member.get("health_curr") is not None:
+            health_curr = max(0.0, float(player_member["health_curr"]))
+        else:
+            health_curr = float(skills.get("health", {}).get("currentBarValue", health_max))
         health_regen = float(player_member.get("health_regen") or skills.get("health", {}).get("hourlyBarRegen", 15.0))
 
         # 2. Hunger & Regeneration
         hunger_max = float(player_member.get("hunger_max") or skills.get("hunger", {}).get("total", 7))
-        hunger_curr = float(player_member.get("hunger_curr") or skills.get("hunger", {}).get("currentBarValue", hunger_max))
+        if custom_hunger is not None:
+            hunger_curr = max(0.0, float(custom_hunger))
+        elif player_member.get("hunger_curr") is not None:
+            hunger_curr = max(0.0, float(player_member["hunger_curr"]))
+        else:
+            hunger_curr = float(skills.get("hunger", {}).get("currentBarValue", hunger_max))
         hunger_regen = float(player_member.get("hunger_regen") or skills.get("hunger", {}).get("hourlyBarRegen", 0.7))
 
         # 3. Base Character Stats with unbounded Military Rank & Prestige
@@ -355,24 +368,29 @@ class CombatDamageCalculator:
             base_atk += (curr_prestige - member_prestige) * 5.0
 
         # 4. Pill Status and Session Duration
-        pill_status = player_member.get("pill_status", "READY")
-        pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
-
-        if pill_status == "ACTIVE" and pill_remaining_hours > 0.1:
-            session_hours = min(8.0, pill_remaining_hours)
-            pill_cost = 0.0
-            has_active_pill = True
-        else:
+        if theoretical_mode:
             session_hours = 8.0
             pill_cost = float(consumable_prices.get("cocain", 34.80))
             has_active_pill = False
+        else:
+            pill_status = player_member.get("pill_status", "READY")
+            pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
+
+            if pill_status == "ACTIVE" and pill_remaining_hours > 0.1:
+                session_hours = min(8.0, pill_remaining_hours)
+                pill_cost = 0.0
+                has_active_pill = True
+            else:
+                session_hours = 8.0
+                pill_cost = float(consumable_prices.get("cocain", 34.80))
+                has_active_pill = False
 
         # Natural resource recovery over the pill session duration
         natural_hp_pool = health_curr + (session_hours * health_regen)
         available_hunger = hunger_curr + (session_hours * hunger_regen)
 
         # 5. Damage deficit today
-        today_damage = float(player_member.get("today_damage") or 0.0)
+        today_damage = 0.0 if theoretical_mode else float(player_member.get("today_damage") or 0.0)
         deficit_damage = max(0.0, target_damage - today_damage)
 
         # 6. Player Loot Chance & Economy Benchmarks (Athena & Intel Builder engine)

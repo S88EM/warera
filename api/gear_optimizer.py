@@ -150,6 +150,9 @@ class GearOptimizer:
         battle_bonus: float = 84.0,
         custom_rank_bonus: Optional[float] = None,
         custom_prestige: Optional[int] = None,
+        custom_health: Optional[float] = None,
+        custom_hunger: Optional[float] = None,
+        theoretical_mode: bool = False,
         live_consumables: Optional[Dict[str, float]] = None,
         saved_build: Optional[Dict[str, Any]] = None,
         is_build_locked: bool = False,
@@ -245,6 +248,8 @@ class GearOptimizer:
             player_member,
             custom_rank_bonus=custom_rank_bonus,
             custom_prestige=custom_prestige,
+            custom_health=custom_health,
+            custom_hunger=custom_hunger,
         )
         uname = profile["username"]
         lvl = profile["level"]
@@ -281,23 +286,30 @@ class GearOptimizer:
         curr_dodge_stat = _skill_with_strat("dodge", 0)
 
         # Pill Status & Duration
-        pill_status = player_member.get("pill_status", "READY")
-        pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
-
-        if pill_status == "ACTIVE" and pill_remaining_hours > 0.1:
-            session_hours = min(8.0, pill_remaining_hours)
-            pill_cost = 0.0
-            has_active_pill = True
-        else:
+        if theoretical_mode:
             session_hours = 8.0
             pill_cost = float(consumable_prices.get("cocain", 34.80))
             has_active_pill = False
+            is_build_locked = False
+            saved_build = None
+        else:
+            pill_status = player_member.get("pill_status", "READY")
+            pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
+
+            if pill_status == "ACTIVE" and pill_remaining_hours > 0.1:
+                session_hours = min(8.0, pill_remaining_hours)
+                pill_cost = 0.0
+                has_active_pill = True
+            else:
+                session_hours = 8.0
+                pill_cost = float(consumable_prices.get("cocain", 34.80))
+                has_active_pill = False
 
         natural_hp_pool = health_curr + (session_hours * health_regen)
         available_hunger = hunger_curr + (session_hours * hunger_regen)
 
-        # Target deficit today
-        today_damage = float(player_member.get("today_damage") or 0.0)
+        # Target deficit today (ignored in theoretical mode)
+        today_damage = 0.0 if theoretical_mode else float(player_member.get("today_damage") or 0.0)
         deficit_damage = max(0.0, float(target_damage) - today_damage)
 
         # Loot chance and economic reward values
