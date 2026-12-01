@@ -47,6 +47,30 @@ def _extract_pill_status(user_obj: Dict[str, Any], now_utc: datetime) -> Tuple[s
     return "READY", "⚪ Готовий"
 
 
+def _is_today_pill_used(
+    user_obj: Dict[str, Any],
+    pill_status: str,
+    current_day_end_utc: datetime,
+) -> int:
+    """
+    Returns 1 if today's pill slot is already consumed, else 0.
+    - ACTIVE: currently under pill buff today -> 1.
+    - COOLDOWN: 1 only if debuff lasts past the end of the current game day (00:00 UTC / 02:00 Kyiv),
+      meaning the player cannot take another pill today. If debuff ends earlier today, it's from
+      yesterday's pill and today's pill is still available -> 0.
+    - READY: no buff/debuff -> 0.
+    """
+    if pill_status == "ACTIVE":
+        return 1
+    if pill_status == "COOLDOWN":
+        buffs = user_obj.get("buffs") or {}
+        debuff_end = _parse_iso_utc(buffs.get("debuffEndAt"))
+        if debuff_end is not None and debuff_end < current_day_end_utc:
+            return 0
+        return 1
+    return 0
+
+
 def _format_last_seen(last_conn_raw: Optional[str], now_utc: datetime) -> Tuple[str, float]:
     dt = _parse_iso_utc(last_conn_raw)
     if not dt:
@@ -247,7 +271,8 @@ class LeagueAnalyzer:
 
             last_week_avg_day = round(last_week_dmg / 7.0, 0) if last_week_dmg > 0 else 0.0
             days_completed = int(elapsed_hours // 24.0)
-            today_pill_used = 1 if pill_status in ("ACTIVE", "COOLDOWN") else 0
+            current_day_end_utc = week_start_dt + timedelta(days=days_completed + 1)
+            today_pill_used = _is_today_pill_used(u_obj, pill_status, current_day_end_utc)
             pills_used = max(1, days_completed + today_pill_used) if points > 0 else 0
             pace_7d = round((points / pills_used) * 7.0, 0) if points > 0 and pills_used > 0 else 0.0
 

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
-from league_analyzer import LeagueAnalyzer, _extract_weekly_history
+from league_analyzer import LeagueAnalyzer, _extract_weekly_history, _is_today_pill_used
 from template_loader import get_template
 
 
@@ -84,3 +84,20 @@ def test_league_template_loads():
     html = get_template("league.html")
     assert "Калькулятор Ліги" in html
     assert "api/league" in html
+
+
+def test_is_today_pill_used_respects_debuff_end_before_day_reset():
+    # Day 2 ends at 2026-12-02T00:00:00Z (02:00 Kyiv time)
+    day_end = datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc)
+
+    # Debuff ends at 10:00 UTC today -> player can still drink today's pill
+    user_debuff_ends_today = {"buffs": {"debuffEndAt": "2026-12-01T10:00:00.000Z"}}
+    assert _is_today_pill_used(user_debuff_ends_today, "COOLDOWN", day_end) == 0
+
+    # Debuff ends at 02:00 UTC tomorrow -> player cannot drink today's pill before reset
+    user_debuff_past_reset = {"buffs": {"debuffEndAt": "2026-12-02T02:00:00.000Z"}}
+    assert _is_today_pill_used(user_debuff_past_reset, "COOLDOWN", day_end) == 1
+
+    # Active buff today -> 1; Ready -> 0
+    assert _is_today_pill_used({}, "ACTIVE", day_end) == 1
+    assert _is_today_pill_used({}, "READY", day_end) == 0
