@@ -273,12 +273,12 @@ def test_optimize_theoretical_mode_ignores_today_damage_and_active_pill(sample_p
 def test_evaluate_equipped_set_computes_max_damage_for_equipped_gear(sample_player, mock_market_cache):
     """Evaluating equipped set computes max damage from equipped skills, HP, and hunger with 0 gear cost."""
     player = dict(sample_player)
-    player["equipped_weapon_atk"] = 120.0
+    player["equipped_weapon_atk"] = 180.0  # includes overflow=60 from clan_analyzer
     player["equipped_armor"] = 50.0
     player["equipped_dodge"] = 30.0
     player["skills"] = {
         **sample_player["skills"],
-        "attack": {"value": 100, "weapon": 120, "overflow": 0},
+        "attack": {"value": 100, "weapon": 120, "overflow": 60},
         "criticalChance": {"value": 10, "weapon": 18},
         "criticalDamages": {"value": 100, "equipment": 80},
         "precision": {"value": 75, "equipment": 25},
@@ -305,3 +305,5 @@ def test_evaluate_equipped_set_computes_max_damage_for_equipped_gear(sample_play
     gear_slots = [s for s in best["build_slots"] if not s.get("is_consumable")]
     assert len(gear_slots) == 6
     assert all(s["total_price"] == 0.0 and s["already_equipped"] is True for s in gear_slots)
+    weapon_slot = next(s for s in gear_slots if s["slot"] == "weapon")
+    assert "120" in weapon_slot["stat_badge"]

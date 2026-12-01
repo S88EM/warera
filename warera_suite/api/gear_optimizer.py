@@ -708,16 +708,20 @@ class GearOptimizer:
         curr_armor_stat = _skill_with_strat("armor", 0)
         curr_dodge_stat = _skill_with_strat("dodge", 0)
 
-        # Equipped gear stats from game skills / member summary
+        # Equipped gear stats from game skills (do not include attack.overflow in w_atk,
+        # because _simulate_combat_metrics adds precision overflow separately)
         atk_sk = skills.get("attack") or {}
-        w_atk = float(player_member.get("equipped_weapon_atk") or (float(atk_sk.get("weapon", 0)) + float(atk_sk.get("overflow", 0))))
+        if "weapon" in atk_sk:
+            w_atk = float(atk_sk.get("weapon") or 0.0)
+        else:
+            w_atk = max(0.0, float(player_member.get("equipped_weapon_atk") or 0.0) - float(atk_sk.get("overflow") or 0.0))
         w_crit_ch = float((skills.get("criticalChance") or {}).get("weapon", 0))
         h_crit_dmg = float((skills.get("criticalDamages") or {}).get("equipment", 0))
         g_prec = float((skills.get("precision") or {}).get("equipment", 0))
         arm_eq = float(player_member.get("equipped_armor") or (skills.get("armor") or {}).get("equipment", 0))
         b_ddg = float(player_member.get("equipped_dodge") or (skills.get("dodge") or {}).get("equipment", 0))
-        c_arm = arm_eq / 2.0
-        p_arm = arm_eq / 2.0
+        c_arm = float(int(arm_eq // 2))
+        p_arm = max(0.0, arm_eq - c_arm)
 
         # Pill status & session pools
         if theoretical_mode:
