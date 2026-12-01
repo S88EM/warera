@@ -1165,9 +1165,7 @@
         function initArmorCalcWidget(m) {
             const sk = (m && m.skills) || {};
             const skillArmor = Number((sk.armor && sk.armor.value) || 0) + Number((sk.armor && sk.armor.strategic) || 0);
-            const skillDodge = Number((sk.dodge && sk.dodge.value) || 0) + Number((sk.dodge && sk.dodge.strategic) || 0);
             const eqArmor = Number(m.equipped_armor || (sk.armor && sk.armor.equipment) || 0);
-            const eqDodge = Number(m.equipped_dodge || (sk.dodge && sk.dodge.equipment) || 0);
 
             const chestVal = Math.floor(eqArmor / 2);
             const pantsVal = Math.max(0, Math.round(eqArmor - chestVal));
@@ -1178,9 +1176,7 @@
             };
             setVal('armorCalcChest', chestVal);
             setVal('armorCalcPants', pantsVal);
-            setVal('armorCalcBoots', Math.round(eqDodge));
             setVal('armorCalcSkillArmor', Math.round(skillArmor));
-            setVal('armorCalcSkillDodge', Math.round(skillDodge));
             recalcArmorHpWidget();
         }
 
@@ -1188,22 +1184,16 @@
             const getNum = (id) => Math.max(0, parseFloat(document.getElementById(id)?.value) || 0);
             const chest = getNum('armorCalcChest');
             const pants = getNum('armorCalcPants');
-            const boots = getNum('armorCalcBoots');
             const skArmor = getNum('armorCalcSkillArmor');
-            const skDodge = getNum('armorCalcSkillDodge');
 
             const totalArmor = skArmor + chest + pants;
-            const totalDodge = skDodge + boots;
             const armorRed = totalArmor > 0 ? totalArmor / (totalArmor + 40.0) : 0.0;
-            const dodgeFrac = totalDodge > 0 ? totalDodge / (totalDodge + 40.0) : 0.0;
-            const hpCost = Math.max(0.50, 10.0 * (1.0 - armorRed) * (1.0 - dodgeFrac));
+            const hpCost = Math.max(0.50, 10.0 * (1.0 - armorRed));
 
             const sumEl = document.getElementById('armorCalcSummaryHp');
             if (sumEl) sumEl.innerText = `${hpCost.toFixed(2)} HP/уд.`;
             const armEl = document.getElementById('armorCalcResArmor');
             if (armEl) armEl.innerText = `${Math.round(totalArmor)} · ${(armorRed * 100).toFixed(1)}%`;
-            const ddgEl = document.getElementById('armorCalcResDodge');
-            if (ddgEl) ddgEl.innerText = `${Math.round(totalDodge)} · ${(dodgeFrac * 100).toFixed(1)}%`;
             const hpEl = document.getElementById('armorCalcResHp');
             if (hpEl) hpEl.innerText = `${hpCost.toFixed(2)} HP`;
         }
