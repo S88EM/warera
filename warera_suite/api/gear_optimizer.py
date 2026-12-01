@@ -645,6 +645,396 @@ class GearOptimizer:
             "updated_at": market_cache.get("updated_at") or "",
         }
 
+    def evaluate_equipped_set(
+        self,
+        player_member: Dict[str, Any],
+        target_damage: float = 0.0,
+        selected_ammo: str = "auto",
+        selected_food: str = "auto",
+        battle_bonus: Optional[float] = None,
+        custom_rank_bonus: Optional[float] = None,
+        custom_prestige: Optional[int] = None,
+        custom_health: Optional[float] = None,
+        custom_hunger: Optional[float] = None,
+        theoretical_mode: bool = False,
+        live_consumables: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Evaluates the player's currently equipped gear (from game skills) with their
+        HP, hunger, pill status, and selected ammo/food/battle_bonus to compute the
+        maximum damage they can deal in the current session.
+        """
+        market_cache = load_market_cheapest_cache()
+        consumable_prices = merge_live_consumables(
+            dict(market_cache.get("consumables", {})),
+            live_consumables,
+        )
+
+        profile = extract_player_combat_profile(
+            player_member,
+            custom_rank_bonus=custom_rank_bonus,
+            custom_prestige=custom_prestige,
+            custom_health=custom_health,
+            custom_hunger=custom_hunger,
+        )
+        uname = profile["username"]
+        lvl = profile["level"]
+        skills = profile["skills"]
+        prestige_val = profile["prestige"]
+        total_skill_points = profile["total_skill_points"]
+        rank_bonus_pct = profile["rank_bonus_pct"]
+        rank_mult = profile["rank_mult"]
+
+        battle_bonus_val = max(0.0, float(battle_bonus if battle_bonus is not None else 84.0))
+        battle_mult = 1.0 + (battle_bonus_val / 100.0)
+
+        health_max = profile["health_max"]
+        health_curr = profile["health_curr"]
+        health_regen = profile["health_regen"]
+        hunger_max = profile["hunger_max"]
+        hunger_curr = profile["hunger_curr"]
+        hunger_regen = profile["hunger_regen"]
+
+        def _skill_with_strat(skill_name: str, default_val: float) -> float:
+            sk = skills.get(skill_name) or {}
+            return float(sk.get("value", default_val)) + float(sk.get("strategic", 0))
+
+        base_atk = float(player_member.get("base_attack") or skills.get("attack", {}).get("value", 100)) + float(
+            (skills.get("attack") or {}).get("strategic", 0)
+        )
+        curr_prec = _skill_with_strat("precision", 75)
+        curr_crit_ch = _skill_with_strat("criticalChance", 10)
+        curr_crit_dmg = _skill_with_strat("criticalDamages", 100)
+        curr_armor_stat = _skill_with_strat("armor", 0)
+        curr_dodge_stat = _skill_with_strat("dodge", 0)
+
+        # Equipped gear stats from game skills / member summary
+        atk_sk = skills.get("attack") or {}
+        w_atk = float(player_member.get("equipped_weapon_atk") or (float(atk_sk.get("weapon", 0)) + float(atk_sk.get("overflow", 0))))
+        w_crit_ch = float((skills.get("criticalChance") or {}).get("weapon", 0))
+        h_crit_dmg = float((skills.get("criticalDamages") or {}).get("equipment", 0))
+        g_prec = float((skills.get("precision") or {}).get("equipment", 0))
+        arm_eq = float(player_member.get("equipped_armor") or (skills.get("armor") or {}).get("equipment", 0))
+        b_ddg = float(player_member.get("equipped_dodge") or (skills.get("dodge") or {}).get("equipment", 0))
+        c_arm = arm_eq / 2.0
+        p_arm = arm_eq / 2.0
+
+        # Pill status & session pools
+        if theoretical_mode:
+            pill_status = "READY"
+            session_hours = 8.0
+            pill_cost = float(consumable_prices.get("cocain", 34.80))
+            has_active_pill = False
+        else:
+            pill_status = player_member.get("pill_status", "READY")
+            pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
+            if pill_status == "ACTIVE" and pill_remaining_hours > 0.1:
+                session_hours = min(8.0, pill_remaining_hours)
+                pill_cost = 0.0
+                has_active_pill = True
+            else:
+                session_hours = 8.0
+                pill_cost = float(consumable_prices.get("cocain", 34.80))
+                has_active_pill = False
+
+        natural_hp_pool = health_curr + (session_hours * health_regen)
+        available_hunger = hunger_curr + (session_hours * hunger_regen)
+        today_damage = 0.0 if theoretical_mode else float(player_member.get("today_damage") or 0.0)
+        deficit_damage = max(0.0, float(target_damage) - today_damage)
+
+        loot_chance_ratio = extract_loot_chance_ratio(player_member)
+        scrap_price = float(consumable_prices.get("scrap", 0.26))
+        case1_price = float(consumable_prices.get("case1", 3.89))
+        case2_price = float(consumable_prices.get("case2", 27.19))
+
+        eval_foods = [selected_food] if selected_food in FOOD_SPECS else ["cookedFish", "steak", "bread"]
+        eval_ammos = [selected_ammo] if selected_ammo in AMMO_SPECS else ["lightAmmo", "ammo", "heavyAmmo"]
+
+        # Infer display slots from equipped stats
+        has_weapon = w_atk > 0
+        if w_crit_ch >= 45 or w_atk >= 240:
+            w_tier, w_code, w_name, w_rarity = 6, "jet", "Винищувач VI", "mythic"
+        elif w_crit_ch >= 25 or w_atk >= 165:
+            w_tier, w_code, w_name, w_rarity = 5, "tank", "Танк V", "legendary"
+        elif w_crit_ch >= 15 or w_atk >= 95:
+            w_tier, w_code, w_name, w_rarity = 4, "sniper", "Снайперка IV", "epic"
+        elif w_crit_ch >= 10 or w_atk >= 65:
+            w_tier, w_code, w_name, w_rarity = 3, "rifle", "Гвинтівка III", "rare"
+        elif has_weapon:
+            w_tier, w_code, w_name, w_rarity = 2, "gun", "Пістолет II", "uncommon"
+        else:
+            w_tier, w_code, w_name, w_rarity = 0, "knife", "Зброю не одягнено", "common"
+
+        h_tier = 6 if h_crit_dmg >= 130 else (5 if h_crit_dmg >= 90 else (4 if h_crit_dmg >= 60 else (3 if h_crit_dmg > 0 else 0)))
+        g_tier = 6 if g_prec >= 45 else (5 if g_prec >= 30 else (4 if g_prec >= 20 else (3 if g_prec > 0 else 0)))
+        c_tier = 6 if c_arm >= 55 else (5 if c_arm >= 35 else (4 if c_arm >= 20 else (3 if c_arm > 0 else 0)))
+        p_tier = c_tier
+        b_tier = 6 if b_ddg >= 45 else (5 if b_ddg >= 30 else (4 if b_ddg >= 20 else (3 if b_ddg > 0 else 0)))
+
+        rarity_by_tier = {6: "mythic", 5: "legendary", 4: "epic", 3: "rare", 2: "uncommon", 0: "common"}
+        roman_by_tier = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI"}
+
+        def _make_equipped_slot(slot_key: str, slot_title: str, item_code: str, name: str, tier: int, stat_str: str, stat_badge: str, qty_needed: int, equipped: bool) -> Dict[str, Any]:
+            return {
+                "slot": slot_key,
+                "slot_title": slot_title,
+                "item_code": item_code,
+                "name": name,
+                "tier": tier,
+                "rarity": rarity_by_tier.get(tier, "common"),
+                "image_url": get_item_image_url(item_code),
+                "icon": get_item_icon(item_code),
+                "target_stats": stat_str,
+                "stat_badge": stat_badge,
+                "qty_needed": qty_needed,
+                "qty_required_total": qty_needed,
+                "unit_price": 0.0,
+                "total_price": 0.0,
+                "total_cost": 0.0,
+                "already_equipped": equipped,
+                "eco_status": "already_equipped" if equipped else "missing",
+                "eco_note": "✅ Надіто на бійцеві" if equipped else "⚠️ Слот порожній",
+                "url": f"https://app.warera.io/market/equipments?item={item_code}" if tier > 0 else "https://app.warera.io/market/equipments",
+            }
+
+        solutions = []
+        for ammo_key in eval_ammos:
+            ammo_spec = AMMO_SPECS[ammo_key]
+            ammo_mult = 1.0 + (ammo_spec["bonus_pct"] / 100.0)
+            ammo_unit_price = float(consumable_prices.get(ammo_key, ammo_spec["default_price"]))
+
+            avg_dmg_per_hit, hp_cost_per_hit, hits_per_armor_set, dodge_fraction, armor_reduction, eff_prec_ratio = self._simulate_combat_metrics(
+                base_atk, curr_prec, curr_crit_ch, curr_crit_dmg, curr_armor_stat, curr_dodge_stat,
+                rank_mult, battle_mult, ammo_mult,
+                w_atk, w_crit_ch, h_crit_dmg, g_prec, c_arm, p_arm, b_ddg,
+            )
+
+            for food_key in eval_foods:
+                food_spec = FOOD_SPECS[food_key]
+                food_hp_pct = food_spec["hp_pct"]
+                food_unit_price = float(consumable_prices.get(food_key, food_spec["default_price"]))
+
+                hp_per_food_unit = food_hp_pct * health_max
+                max_food_units = math.floor(available_hunger)
+                total_hp_capacity = natural_hp_pool + (max_food_units * hp_per_food_unit)
+                max_possible_hits = math.floor(total_hp_capacity / hp_cost_per_hit) if hp_cost_per_hit > 0 else 0
+                max_possible_damage = max_possible_hits * avg_dmg_per_hit
+
+                total_hp_spent = max_possible_hits * hp_cost_per_hit
+                food_hp_needed = max(0.0, total_hp_spent - natural_hp_pool)
+                food_units_needed = min(max_food_units, math.ceil(food_hp_needed / hp_per_food_unit)) if hp_per_food_unit > 0 else 0
+                food_cost = food_units_needed * food_unit_price
+
+                ammo_bullets_needed = max_possible_hits
+                ammo_cost = ammo_bullets_needed * ammo_unit_price
+
+                weapons_needed = math.ceil(max_possible_hits / 100.0) if (max_possible_hits > 0 and has_weapon) else 0
+                armor_sets_needed = math.ceil(max_possible_hits / hits_per_armor_set) if (max_possible_hits > 0 and (arm_eq > 0 or b_ddg > 0)) else 0
+
+                consumables_cost = ammo_cost + food_cost + pill_cost
+                weapon_scrap = SCRAP_RECOVERY_BY_TIER.get(w_tier, 0) * weapons_needed
+                armor_scrap = (
+                    SCRAP_RECOVERY_BY_TIER.get(h_tier, 0)
+                    + SCRAP_RECOVERY_BY_TIER.get(c_tier, 0)
+                    + SCRAP_RECOVERY_BY_TIER.get(p_tier, 0)
+                    + SCRAP_RECOVERY_BY_TIER.get(b_tier, 0)
+                    + SCRAP_RECOVERY_BY_TIER.get(g_tier, 0)
+                ) * armor_sets_needed
+                total_scrap = weapon_scrap + armor_scrap
+                scrap_recovery_value = total_scrap * scrap_price
+
+                expected_regular_cases, expected_elite_cases = estimate_expected_cases(
+                    max_possible_hits, loot_chance_ratio, eff_prec_ratio
+                )
+                total_cases_value = round((expected_regular_cases * case1_price) + (expected_elite_cases * case2_price), 2)
+                net_cost = round(consumables_cost - total_cases_value - scrap_recovery_value, 2)
+                dmg_m = max(0.01, max_possible_damage / 1_000_000.0)
+                cost_per_1m = round(net_cost / dmg_m, 1)
+
+                can_reach_target = True if deficit_damage <= 0 else (max_possible_damage >= deficit_damage)
+                if deficit_damage > 0:
+                    if can_reach_target:
+                        reach_badge = "✅ Вистачає на ціль"
+                        reach_note = f"Запас: +{round((max_possible_damage - deficit_damage) / 1_000_000, 2)}M"
+                        reach_status = "ok"
+                    else:
+                        reach_badge = "⚠️ Менше цілі"
+                        reach_note = f"Бракує {round((deficit_damage - max_possible_damage) / 1_000_000, 2)}M до цілі"
+                        reach_status = "soft_cap"
+                else:
+                    reach_badge = "✅ Готово до бою"
+                    reach_note = "Максимум за поточну сесію (8 год)"
+                    reach_status = "ok"
+
+                w_stats_str = f"🗡 {int(w_atk)} Атака • 🎯 {int(w_crit_ch)}% Крит" if (has_weapon and w_crit_ch > 0) else (f"🗡 {int(w_atk)} Атака" if has_weapon else "Немає зброї")
+                w_stat_badge = f"🗡 {int(w_atk)} 🎯 {int(w_crit_ch)}%" if (has_weapon and w_crit_ch > 0) else (f"🗡 {int(w_atk)}" if has_weapon else "0 АТК")
+
+                h_code = f"helmet{h_tier}" if h_tier > 0 else "helmet4"
+                c_code = f"chest{c_tier}" if c_tier > 0 else "chest4"
+                p_code = f"pants{p_tier}" if p_tier > 0 else "pants4"
+                b_code = f"boots{b_tier}" if b_tier > 0 else "boots4"
+                g_code = f"gloves{g_tier}" if g_tier > 0 else "gloves4"
+
+                build_slots = [
+                    _make_equipped_slot("weapon", "Зброя", w_code, w_name, w_tier, w_stats_str, w_stat_badge, max(1, weapons_needed) if has_weapon else 0, has_weapon),
+                    _make_equipped_slot("helmet", "Шолом", h_code, f"Шолом {roman_by_tier.get(h_tier, '')}".strip() if h_tier > 0 else "Шолом (немає)", h_tier, f"💥 +{int(h_crit_dmg)}% Крит-урон" if h_crit_dmg > 0 else "Не одягнено", f"💥 +{int(h_crit_dmg)}%" if h_crit_dmg > 0 else "0%", max(1, armor_sets_needed) if h_tier > 0 else 0, h_tier > 0),
+                    _make_equipped_slot("chest", "Броня", c_code, f"Броня {roman_by_tier.get(c_tier, '')}".strip() if c_tier > 0 else "Броня (немає)", c_tier, f"🛡️ +{int(round(c_arm))} Броня" if c_arm > 0 else "Не одягнено", f"🛡️ {int(round(c_arm))}" if c_arm > 0 else "0", max(1, armor_sets_needed) if c_tier > 0 else 0, c_tier > 0),
+                    _make_equipped_slot("pants", "Штани", p_code, f"Штани {roman_by_tier.get(p_tier, '')}".strip() if p_tier > 0 else "Штани (немає)", p_tier, f"🛡️ +{int(round(p_arm))} Броня" if p_arm > 0 else "Не одягнено", f"🛡️ {int(round(p_arm))}" if p_arm > 0 else "0", max(1, armor_sets_needed) if p_tier > 0 else 0, p_tier > 0),
+                    _make_equipped_slot("boots", "Чоботи", b_code, f"Чоботи {roman_by_tier.get(b_tier, '')}".strip() if b_tier > 0 else "Чоботи (немає)", b_tier, f"💨 +{int(b_ddg)}% Ухил" if b_ddg > 0 else "Не одягнено", f"💨 +{int(b_ddg)}%" if b_ddg > 0 else "0%", max(1, armor_sets_needed) if b_tier > 0 else 0, b_tier > 0),
+                    _make_equipped_slot("gloves", "Рукавиці", g_code, f"Рукавиці {roman_by_tier.get(g_tier, '')}".strip() if g_tier > 0 else "Рукавиці (немає)", g_tier, f"🎯 +{int(g_prec)}% Точність" if g_prec > 0 else "Не одягнено", f"🎯 +{int(g_prec)}%" if g_prec > 0 else "0%", max(1, armor_sets_needed) if g_tier > 0 else 0, g_tier > 0),
+                    {
+                        "slot": "ammo",
+                        "slot_title": "Патрони",
+                        "item_code": ammo_key,
+                        "name": ammo_spec["name"],
+                        "tier": 0,
+                        "rarity": "consumable",
+                        "is_consumable": True,
+                        "image_url": get_item_image_url(ammo_key),
+                        "icon": ammo_spec["icon"],
+                        "target_stats": ammo_spec["badge"],
+                        "stat_badge": f"{ammo_bullets_needed} шт",
+                        "qty_needed": ammo_bullets_needed,
+                        "qty_required_total": ammo_bullets_needed,
+                        "unit_price": ammo_unit_price,
+                        "total_price": round(ammo_cost, 2),
+                        "url": f"https://app.warera.io/market/commodities?item={ammo_key}",
+                        "already_equipped": False,
+                    },
+                    {
+                        "slot": "food",
+                        "slot_title": "Їжа",
+                        "item_code": food_key,
+                        "name": food_spec["name"],
+                        "tier": 0,
+                        "rarity": "consumable",
+                        "is_consumable": True,
+                        "image_url": get_item_image_url(food_key),
+                        "icon": food_spec["icon"],
+                        "target_stats": f"+{int(food_spec['hp_pct']*100)}% HP / 1 сит.",
+                        "stat_badge": f"{food_units_needed} шт",
+                        "qty_needed": food_units_needed,
+                        "qty_required_total": food_units_needed,
+                        "unit_price": food_unit_price,
+                        "total_price": round(food_cost, 2),
+                        "url": f"https://app.warera.io/market/commodities?item={food_key}",
+                        "already_equipped": False,
+                    },
+                ]
+
+                slots_dict = {s["slot"]: s for s in build_slots if s["slot"] in ("weapon", "helmet", "chest", "pants", "boots", "gloves")}
+                hunger_usage_pct = round((food_units_needed / max(0.1, available_hunger)) * 100.0, 1)
+                build_title = f"🛡️ Надітий сет · {w_name}"
+
+                solutions.append({
+                    "strategy_key": f"equipped_{ammo_key}_{food_key}",
+                    "name": build_title,
+                    "label": build_title,
+                    "badge": build_title,
+                    "tier_num": w_tier,
+                    "is_check_equipped": True,
+                    "is_best_value": False,
+                    "can_reach_in_session": can_reach_target,
+                    "reach_status": reach_status,
+                    "reach_badge": reach_badge,
+                    "reach_note": reach_note,
+                    "max_possible_damage": round(max_possible_damage, 0),
+                    "avg_dmg_per_hit": round(avg_dmg_per_hit, 1),
+                    "avg_damage_per_hit": round(avg_dmg_per_hit, 1),
+                    "hp_cost_per_hit": round(hp_cost_per_hit, 2),
+                    "hits_needed": max_possible_hits,
+                    "hits_planned": max_possible_hits,
+                    "weapons_burned": weapons_needed,
+                    "weapons_needed": weapons_needed,
+                    "armor_sets_burned": armor_sets_needed,
+                    "armor_sets_needed": armor_sets_needed,
+                    "eff_dodge": round(dodge_fraction * 100.0, 1),
+                    "eff_armor": round(armor_reduction * 100.0, 1),
+                    "eff_precision": round(eff_prec_ratio * 100.0, 1),
+                    "grand_total": round(consumables_cost, 2),
+                    "grand_total_cost": round(consumables_cost, 2),
+                    "net_cost": net_cost,
+                    "net_profit": round(-net_cost, 2),
+                    "cost_per_1m": cost_per_1m,
+                    "cost_per_m_dmg": cost_per_1m,
+                    "savings_vs_best": 0.0,
+                    "pill_cost": round(pill_cost, 2),
+                    "ammo_cost": round(ammo_cost, 2),
+                    "food_cost": round(food_cost, 2),
+                    "scrap_recovery_value": round(scrap_recovery_value, 2),
+                    "scrap_value": round(scrap_recovery_value, 2),
+                    "total_scrap": total_scrap,
+                    "expected_regular_cases": round(expected_regular_cases, 2),
+                    "expected_cases": round(expected_regular_cases, 2),
+                    "expected_case1": round(expected_regular_cases, 2),
+                    "expected_elite_cases": round(expected_elite_cases, 2),
+                    "expected_case2": round(expected_elite_cases, 2),
+                    "total_cases_value": total_cases_value,
+                    "ammo_name": ammo_spec["name"],
+                    "ammo_badge": ammo_spec["badge"],
+                    "ammo_type": ammo_spec["name"],
+                    "ammo_key": ammo_key,
+                    "ammo_code": ammo_key,
+                    "ammo_units_needed": ammo_bullets_needed,
+                    "ammo_planned": ammo_bullets_needed,
+                    "ammo_price": ammo_unit_price,
+                    "ammo_unit_price": ammo_unit_price,
+                    "food_name": food_spec["name"],
+                    "food_icon": food_spec["icon"],
+                    "food_type": food_spec["name"],
+                    "food_key": food_key,
+                    "food_code": food_key,
+                    "food_units_needed": food_units_needed,
+                    "food_planned": food_units_needed,
+                    "food_price": food_unit_price,
+                    "food_unit_price": food_unit_price,
+                    "available_hunger": round(available_hunger, 1),
+                    "hunger_units_needed": food_units_needed,
+                    "hunger_usage_pct": hunger_usage_pct,
+                    "slots": slots_dict,
+                    "slots_def": slots_dict,
+                    "build_slots": build_slots,
+                    "is_saved_build": False,
+                })
+
+        solutions.sort(key=lambda s: (-s["max_possible_damage"], s["net_cost"]))
+        if solutions:
+            solutions[0]["is_best_value"] = True
+        best_strat = solutions[0] if solutions else None
+
+        return {
+            "status": "ok",
+            "check_equipped": True,
+            "is_build_locked": False,
+            "player": {
+                "username": uname,
+                "level": lvl,
+                "prestige": prestige_val,
+                "total_skill_points": total_skill_points,
+                "rank_bonus_pct": round(rank_bonus_pct, 1),
+                "battle_bonus_pct": round(battle_bonus_val, 1),
+                "today_damage": round(today_damage, 0),
+                "has_active_pill": has_active_pill,
+                "pill_status": pill_status,
+                "pill_remaining_hours": round(session_hours, 1),
+                "hunger_max": hunger_max,
+                "hunger_curr": hunger_curr,
+                "available_hunger": round(available_hunger, 1),
+                "health_max": health_max,
+                "health_curr": health_curr,
+            },
+            "target": {
+                "target_damage": round(target_damage, 0),
+                "today_damage": round(today_damage, 0),
+                "deficit_damage": round(deficit_damage, 0),
+            },
+            "best_strategy": best_strat,
+            "alternatives": solutions[1:4],
+            "strategies": solutions,
+            "consumable_prices": consumable_prices,
+            "updated_at": market_cache.get("updated_at") or "",
+        }
+
     @staticmethod
     def _select_diverse_solutions(valid_solutions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Selects diverse representative strategies across weapon tiers, food, and ammo."""

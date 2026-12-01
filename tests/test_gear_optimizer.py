@@ -268,3 +268,40 @@ def test_optimize_theoretical_mode_ignores_today_damage_and_active_pill(sample_p
     assert res["player"]["hunger_curr"] == 7.0
     assert res["target"]["today_damage"] == 0
     assert res["target"]["deficit_damage"] == 2_000_000
+
+
+def test_evaluate_equipped_set_computes_max_damage_for_equipped_gear(sample_player, mock_market_cache):
+    """Evaluating equipped set computes max damage from equipped skills, HP, and hunger with 0 gear cost."""
+    player = dict(sample_player)
+    player["equipped_weapon_atk"] = 120.0
+    player["equipped_armor"] = 50.0
+    player["equipped_dodge"] = 30.0
+    player["skills"] = {
+        **sample_player["skills"],
+        "attack": {"value": 100, "weapon": 120, "overflow": 0},
+        "criticalChance": {"value": 10, "weapon": 18},
+        "criticalDamages": {"value": 100, "equipment": 80},
+        "precision": {"value": 75, "equipment": 25},
+        "armor": {"value": 0, "equipment": 50},
+        "dodge": {"value": 0, "equipment": 30},
+    }
+
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        res = GearOptimizer().evaluate_equipped_set(
+            player,
+            target_damage=2_000_000,
+            selected_ammo="lightAmmo",
+            selected_food="cookedFish",
+            battle_bonus=80.0,
+        )
+
+    assert res["status"] == "ok"
+    assert res["check_equipped"] is True
+    best = res["best_strategy"]
+    assert best["is_check_equipped"] is True
+    assert best["max_possible_damage"] > 0
+    assert best["hits_needed"] > 0
+    assert best["avg_dmg_per_hit"] > 0
+    gear_slots = [s for s in best["build_slots"] if not s.get("is_consumable")]
+    assert len(gear_slots) == 6
+    assert all(s["total_price"] == 0.0 and s["already_equipped"] is True for s in gear_slots)

@@ -821,6 +821,7 @@
         let activeCalcMember = null;
         let activeCalcData = null;
         let activeCalcMode = 'realtime'; // 'realtime' | 'theoretical'
+        let activeCheckEquipped = false;
         let activeCalcTarget = 2000000;
         let activeCalcAmmo = 'auto';
         let activeCalcFood = 'auto';
@@ -1004,6 +1005,8 @@
 
             activeCalcMember = m;
             activeCalcMode = mode === 'theoretical' ? 'theoretical' : 'realtime';
+            activeCheckEquipped = false;
+            updateCheckEquippedUI();
             const isTheo = activeCalcMode === 'theoretical';
 
             activeCalcTarget = Number(m.target_damage) || 2000000;
@@ -1157,9 +1160,32 @@
             });
         }
 
+        function toggleCheckEquippedSet() {
+            activeCheckEquipped = !activeCheckEquipped;
+            if (activeCheckEquipped) {
+                activeIsBuildLocked = false;
+            }
+            updateCheckEquippedUI();
+            fetchCalculatorPlan(!activeCheckEquipped);
+        }
+
+        function updateCheckEquippedUI() {
+            const btn = document.getElementById('btnCheckEquippedHeader');
+            if (!btn) return;
+            if (activeCheckEquipped) {
+                btn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-600 text-white border border-sky-400 font-bold text-[11px] sm:text-xs flex items-center gap-1.5 transition-all shadow-md shadow-sky-500/30 active:scale-95';
+            } else {
+                btn.className = 'px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-950/70 hover:bg-sky-900/90 text-sky-200 border border-sky-500/40 font-bold text-[11px] sm:text-xs flex items-center gap-1.5 transition-all shadow-sm active:scale-95';
+            }
+        }
+
         function setCalcWeapon(weaponKey) {
             activeCalcWeapon = weaponKey;
             activeIsBuildLocked = false;
+            if (activeCheckEquipped) {
+                activeCheckEquipped = false;
+                updateCheckEquippedUI();
+            }
             updateWeaponSelectorUI();
             fetchCalculatorPlan(true);
         }
@@ -1206,9 +1232,14 @@
             try {
                 const basePath = window.location.pathname.replace(/\/(clan(\.html)?|\index\.html)?\/?$/, '');
                 const isTheo = activeCalcMode === 'theoretical';
-                const lockQuery = isTheo
+                const theoParams = isTheo
                     ? `&theoretical=1&health=${encodeURIComponent(activeCalcHealth)}&hunger=${encodeURIComponent(activeCalcHunger)}`
-                    : (forceUnlock ? '&unlock=1' : (activeIsBuildLocked ? '&locked=1' : ''));
+                    : '';
+                const lockQuery = activeCheckEquipped
+                    ? `${theoParams}&check_equipped=1`
+                    : (isTheo
+                        ? theoParams
+                        : (forceUnlock ? '&unlock=1' : (activeIsBuildLocked ? '&locked=1' : '')));
                 const url = `${basePath ? `${basePath}/` : '/'}api/calculator?nick=${encodeURIComponent(activeCalcMember.username)}&target=${activeCalcTarget}&ammo=${activeCalcAmmo}&food=${activeCalcFood}&bonus=${activeCalcBonus}&prestige=${activeCalcPrestige}&rank_bonus=${activeCalcRankBonus}&weapon=${activeCalcWeapon}${lockQuery}`;
 
                 const resp = await fetch(url);
@@ -1222,12 +1253,12 @@
                 }
 
                 activeCalcData = data.result;
-                activeIsBuildLocked = isTheo ? false : !!activeCalcData.is_build_locked;
+                activeIsBuildLocked = (isTheo || activeCheckEquipped) ? false : !!activeCalcData.is_build_locked;
                 activeSelectedStrat = activeCalcData.best_strategy;
                 renderCalculatorUI(activeCalcData);
 
                 // Auto-lock freshly calculated build in realtime mode so reopening the modal keeps the exact same build
-                if (!isTheo && !activeIsBuildLocked && activeSelectedStrat) {
+                if (!isTheo && !activeCheckEquipped && !activeIsBuildLocked && activeSelectedStrat) {
                     await saveCurrentTarget(false, true);
                 }
             } catch (err) {
@@ -1286,11 +1317,21 @@
             if (optimalCard && best) {
                 const isSelectedBest = !activeSelectedStrat || activeSelectedStrat.strategy_key === best.strategy_key;
                 const stratToShow = isSelectedBest ? best : activeSelectedStrat;
-                const isSaved = !!(stratToShow.is_saved_build || (activeIsBuildLocked && activeSelectedStrat && (activeSelectedStrat.strategy_key === stratToShow.strategy_key || activeSelectedStrat.label === stratToShow.label)));
+                const isCheckEquipped = !!stratToShow.is_check_equipped;
+                const isSaved = !isCheckEquipped && !!(stratToShow.is_saved_build || (activeIsBuildLocked && activeSelectedStrat && (activeSelectedStrat.strategy_key === stratToShow.strategy_key || activeSelectedStrat.label === stratToShow.label)));
 
                 let stratBadge = '';
                 let lockActionBtn = '';
-                if (isSaved) {
+                if (isCheckEquipped) {
+                    stratBadge = `<span class="px-2 py-0.5 rounded-full bg-sky-500/25 text-sky-200 border border-sky-500/60 text-[10px] font-black uppercase tracking-wide flex items-center gap-1 shadow-sm">
+                        🛡️ НАДІТИЙ СЕТ
+                    </span>`;
+                    lockActionBtn = `
+                        <button onclick="toggleCheckEquippedSet()" class="px-2 py-0.5 rounded-lg bg-gray-800 hover:bg-sky-950/70 text-gray-300 hover:text-sky-200 border border-bordercolor hover:border-sky-500/50 text-[10px] font-bold flex items-center gap-1 transition-all shadow-sm active:scale-95" title="Повернутися до підбору оптимального білду">
+                            <i class="fa-solid fa-arrow-left text-[9px]"></i> <span>Назад до підбору</span>
+                        </button>
+                    `;
+                } else if (isSaved) {
                     stratBadge = `<span class="px-2 py-0.5 rounded-full bg-purple-500/25 text-purple-200 border border-purple-500/60 text-[10px] font-black uppercase tracking-wide flex items-center gap-1 shadow-sm">
                         <i class="fa-solid fa-lock text-purple-400"></i> ЗБЕРЕЖЕНИЙ БІЛД
                     </span>`;
@@ -1368,15 +1409,21 @@
                                 </div>
                             </div>
                             <div class="text-left sm:text-right bg-darkbg/60 p-2.5 rounded-xl border border-bordercolor/40 sm:border-0 sm:bg-transparent sm:p-0">
-                                <div class="text-[10px] uppercase font-bold text-gray-400 tracking-wider">На закупівлю:</div>
-                                <div class="text-xl sm:text-2xl font-black text-emerald-400 font-mono tracking-tight">${formatNumber(stratToShow.grand_total_cost)} Coins</div>
-                                ${stratToShow.initial_grand_total && p.today_damage > 0 && stratToShow.initial_grand_total > stratToShow.grand_total_cost + 10 ? `<div class="text-[10px] text-gray-400 font-mono mt-0.5">Повний план: ${formatNumber(stratToShow.initial_grand_total)} Coins</div>` : ''}
+                                ${isCheckEquipped ? `
+                                    <div class="text-[10px] uppercase font-bold text-sky-300 tracking-wider">Макс. урон з сету:</div>
+                                    <div class="text-xl sm:text-2xl font-black text-sky-300 font-mono tracking-tight">${formatMillions(stratToShow.max_possible_damage)}</div>
+                                    <div class="text-[10px] text-gray-400 font-mono mt-0.5">${formatNumber(stratToShow.max_possible_damage)} урону · розхідники: ${formatNumber(stratToShow.grand_total_cost)} Coins</div>
+                                ` : `
+                                    <div class="text-[10px] uppercase font-bold text-gray-400 tracking-wider">На закупівлю:</div>
+                                    <div class="text-xl sm:text-2xl font-black text-emerald-400 font-mono tracking-tight">${formatNumber(stratToShow.grand_total_cost)} Coins</div>
+                                    ${stratToShow.initial_grand_total && p.today_damage > 0 && stratToShow.initial_grand_total > stratToShow.grand_total_cost + 10 ? `<div class="text-[10px] text-gray-400 font-mono mt-0.5">Повний план: ${formatNumber(stratToShow.initial_grand_total)} Coins</div>` : ''}
+                                `}
                                 <div class="text-[11px] font-bold font-mono mt-0.5 whitespace-nowrap ${stratToShow.net_profit >= 0 ? 'text-emerald-400' : 'text-amber-400'}">
                                     ${stratToShow.net_profit >= 0 ? `💰 Чистий профіт: +${formatNumber(stratToShow.net_profit)}` : `📉 Чисті витрати: ${formatNumber(Math.abs(stratToShow.net_profit))}`} Coins
                                 </div>
                                 <div class="text-[9px] text-gray-400 mt-0.5">без урахування баунті та дропу з битв</div>
                                 <div class="text-[10px] text-sky-400 font-mono mt-0.5">🔥 ~${formatNumber(Math.abs(stratToShow.cost_per_m_dmg || 0))} Coins / 1M (чистими)</div>
-                                ${stratToShow.savings_vs_best > 0 ? `<div class="text-[10px] text-amber-400 font-mono mt-0.5">+${formatNumber(stratToShow.savings_vs_best)} Coins дорожче за топ</div>` : '<div class="text-[10px] text-emerald-400/80 font-mono mt-0.5">Економічний оптимум</div>'}
+                                ${isCheckEquipped ? `<div class="text-[10px] text-sky-300/80 font-mono mt-0.5">Перевірка поточного спорядження</div>` : (stratToShow.savings_vs_best > 0 ? `<div class="text-[10px] text-amber-400 font-mono mt-0.5">+${formatNumber(stratToShow.savings_vs_best)} Coins дорожче за топ</div>` : '<div class="text-[10px] text-emerald-400/80 font-mono mt-0.5">Економічний оптимум</div>')}
                             </div>
                         </div>
 

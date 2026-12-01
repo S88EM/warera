@@ -346,8 +346,9 @@ async def handle_calculator(request: web.Request) -> web.Response:
         except ValueError:
             custom_rank_bonus = None
 
-        # Optional theoretical simulation mode & custom HP/Hunger
+        # Optional theoretical simulation mode, check-equipped mode & custom HP/Hunger
         theoretical_mode = request.query.get("theoretical", "0").lower() in ("1", "true", "yes")
+        check_equipped = request.query.get("check_equipped", "0").lower() in ("1", "true", "yes")
 
         health_param = request.query.get("health")
         try:
@@ -375,33 +376,12 @@ async def handle_calculator(request: web.Request) -> web.Response:
 
         from gear_optimizer import GearOptimizer
         optimizer = GearOptimizer(market_app=_app_instance)
-        opt_result = optimizer.optimize_set_for_target(
-            target_member,
-            target_damage=target_dmg,
-            selected_ammo=selected_ammo,
-            selected_food=custom_food_key or "auto",
-            selected_weapon=selected_weapon,
-            battle_bonus=battle_bonus,
-            custom_rank_bonus=custom_rank_bonus,
-            custom_prestige=custom_prestige,
-            custom_health=custom_health,
-            custom_hunger=custom_hunger,
-            theoretical_mode=theoretical_mode,
-            live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
-            saved_build=saved_build if is_build_locked else None,
-            is_build_locked=is_build_locked,
-        )
-
-        if opt_result.get("status") == "ok":
-            await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
-            calc_result = opt_result
-        else:
-            calc = CombatDamageCalculator(market_app=_app_instance)
-            calc_result = calc.calculate_all_strategies(
+        if check_equipped:
+            opt_result = optimizer.evaluate_equipped_set(
                 target_member,
                 target_damage=target_dmg,
                 selected_ammo=selected_ammo,
-                custom_food_key=custom_food_key,
+                selected_food=custom_food_key or "auto",
                 battle_bonus=battle_bonus,
                 custom_rank_bonus=custom_rank_bonus,
                 custom_prestige=custom_prestige,
@@ -410,6 +390,43 @@ async def handle_calculator(request: web.Request) -> web.Response:
                 theoretical_mode=theoretical_mode,
                 live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
             )
+            calc_result = opt_result
+        else:
+            opt_result = optimizer.optimize_set_for_target(
+                target_member,
+                target_damage=target_dmg,
+                selected_ammo=selected_ammo,
+                selected_food=custom_food_key or "auto",
+                selected_weapon=selected_weapon,
+                battle_bonus=battle_bonus,
+                custom_rank_bonus=custom_rank_bonus,
+                custom_prestige=custom_prestige,
+                custom_health=custom_health,
+                custom_hunger=custom_hunger,
+                theoretical_mode=theoretical_mode,
+                live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
+                saved_build=saved_build if is_build_locked else None,
+                is_build_locked=is_build_locked,
+            )
+
+            if opt_result.get("status") == "ok":
+                await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
+                calc_result = opt_result
+            else:
+                calc = CombatDamageCalculator(market_app=_app_instance)
+                calc_result = calc.calculate_all_strategies(
+                    target_member,
+                    target_damage=target_dmg,
+                    selected_ammo=selected_ammo,
+                    custom_food_key=custom_food_key,
+                    battle_bonus=battle_bonus,
+                    custom_rank_bonus=custom_rank_bonus,
+                    custom_prestige=custom_prestige,
+                    custom_health=custom_health,
+                    custom_hunger=custom_hunger,
+                    theoretical_mode=theoretical_mode,
+                    live_consumables=live_consumables if isinstance(live_consumables, dict) else None,
+                )
         return web.json_response({
             "status": "ok",
             "result": calc_result,
