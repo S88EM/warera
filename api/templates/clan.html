@@ -548,6 +548,54 @@
                             </div>
                         </details>
 
+                        <!-- 4b. Armor & HP Cost Calculator -->
+                        <details class="bg-darkbg/60 rounded-lg border border-sky-500/30 p-2.5">
+                            <summary class="cursor-pointer text-[11px] font-semibold text-sky-300 hover:text-white flex items-center justify-between select-none">
+                                <span class="flex items-center gap-1.5"><i class="fa-solid fa-shield-halved text-[10px]"></i> Калькулятор броні (витрата HP)</span>
+                                <span id="armorCalcSummaryHp" class="text-[10px] text-emerald-400 font-mono font-bold">— HP/уд.</span>
+                            </summary>
+                            <div class="space-y-2.5 pt-2.5 mt-2 border-t border-bordercolor/40">
+                                <div class="grid grid-cols-3 gap-2">
+                                    <div>
+                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Бронік</label>
+                                        <input type="number" id="armorCalcChest" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-sky-200 font-mono text-xs font-bold focus:outline-none focus:border-sky-400" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                    <div>
+                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Штани</label>
+                                        <input type="number" id="armorCalcPants" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-sky-200 font-mono text-xs font-bold focus:outline-none focus:border-sky-400" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                    <div>
+                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Чоботи (ухил)</label>
+                                        <input type="number" id="armorCalcBoots" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-purple-200 font-mono text-xs font-bold focus:outline-none focus:border-purple-400" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Скіл: Броня</label>
+                                        <input type="number" id="armorCalcSkillArmor" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-indigo-200 font-mono text-xs font-bold focus:outline-none focus:border-indigo-400" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                    <div>
+                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Скіл: Ухил</label>
+                                        <input type="number" id="armorCalcSkillDodge" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-indigo-200 font-mono text-xs font-bold focus:outline-none focus:border-indigo-400" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                </div>
+                                <div id="armorCalcResultBox" class="p-2.5 rounded-lg bg-cardbg/80 border border-bordercolor/60 grid grid-cols-3 gap-2 text-center font-mono">
+                                    <div>
+                                        <div class="text-[9px] text-gray-400 uppercase">Броня / Зниж.</div>
+                                        <div id="armorCalcResArmor" class="text-xs font-bold text-sky-300">0 · 0%</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-gray-400 uppercase">Ухил</div>
+                                        <div id="armorCalcResDodge" class="text-xs font-bold text-purple-300">0 · 0%</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-gray-400 uppercase">Витрата HP</div>
+                                        <div id="armorCalcResHp" class="text-xs font-extrabold text-emerald-400">— /уд.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+
                         <!-- 5. Status Banner & Sticky Save Button -->
                         <div id="calcStatusBanner" class="p-2.5 rounded-lg bg-darkbg/90 border border-blue-500/20 text-gray-300 text-[11px] flex flex-wrap items-center justify-between gap-2"></div>
 

@@ -1027,6 +1027,8 @@
             const hungerInput = document.getElementById('calcHungerInput');
             if (hungerInput) hungerInput.value = activeCalcHunger;
 
+            initArmorCalcWidget(m);
+
             // Toggle mode-specific UI elements
             const theoBox = document.getElementById('calcTheoreticalResourcesBox');
             if (theoBox) theoBox.classList.toggle('hidden', !isTheo);
@@ -1158,6 +1160,52 @@
                     btn.className = 'px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700';
                 }
             });
+        }
+
+        function initArmorCalcWidget(m) {
+            const sk = (m && m.skills) || {};
+            const skillArmor = Number((sk.armor && sk.armor.value) || 0) + Number((sk.armor && sk.armor.strategic) || 0);
+            const skillDodge = Number((sk.dodge && sk.dodge.value) || 0) + Number((sk.dodge && sk.dodge.strategic) || 0);
+            const eqArmor = Number(m.equipped_armor || (sk.armor && sk.armor.equipment) || 0);
+            const eqDodge = Number(m.equipped_dodge || (sk.dodge && sk.dodge.equipment) || 0);
+
+            const chestVal = Math.floor(eqArmor / 2);
+            const pantsVal = Math.max(0, Math.round(eqArmor - chestVal));
+
+            const setVal = (id, v) => {
+                const el = document.getElementById(id);
+                if (el) el.value = v;
+            };
+            setVal('armorCalcChest', chestVal);
+            setVal('armorCalcPants', pantsVal);
+            setVal('armorCalcBoots', Math.round(eqDodge));
+            setVal('armorCalcSkillArmor', Math.round(skillArmor));
+            setVal('armorCalcSkillDodge', Math.round(skillDodge));
+            recalcArmorHpWidget();
+        }
+
+        function recalcArmorHpWidget() {
+            const getNum = (id) => Math.max(0, parseFloat(document.getElementById(id)?.value) || 0);
+            const chest = getNum('armorCalcChest');
+            const pants = getNum('armorCalcPants');
+            const boots = getNum('armorCalcBoots');
+            const skArmor = getNum('armorCalcSkillArmor');
+            const skDodge = getNum('armorCalcSkillDodge');
+
+            const totalArmor = skArmor + chest + pants;
+            const totalDodge = skDodge + boots;
+            const armorRed = totalArmor > 0 ? totalArmor / (totalArmor + 40.0) : 0.0;
+            const dodgeFrac = totalDodge > 0 ? totalDodge / (totalDodge + 40.0) : 0.0;
+            const hpCost = Math.max(0.50, 10.0 * (1.0 - armorRed) * (1.0 - dodgeFrac));
+
+            const sumEl = document.getElementById('armorCalcSummaryHp');
+            if (sumEl) sumEl.innerText = `${hpCost.toFixed(2)} HP/уд.`;
+            const armEl = document.getElementById('armorCalcResArmor');
+            if (armEl) armEl.innerText = `${Math.round(totalArmor)} · ${(armorRed * 100).toFixed(1)}%`;
+            const ddgEl = document.getElementById('armorCalcResDodge');
+            if (ddgEl) ddgEl.innerText = `${Math.round(totalDodge)} · ${(dodgeFrac * 100).toFixed(1)}%`;
+            const hpEl = document.getElementById('armorCalcResHp');
+            if (hpEl) hpEl.innerText = `${hpCost.toFixed(2)} HP`;
         }
 
         function toggleCheckEquippedSet() {

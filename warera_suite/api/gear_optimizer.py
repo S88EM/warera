@@ -879,11 +879,13 @@ class GearOptimizer:
                 b_code = f"boots{b_tier}" if b_tier > 0 else "boots4"
                 g_code = f"gloves{g_tier}" if g_tier > 0 else "gloves4"
 
+                arm_label = f"🛡️ +{int(round(arm_eq))} сумарно" if arm_eq > 0 else "Не одягнено"
+                arm_badge = f"🛡️ {int(round(arm_eq))} разом" if arm_eq > 0 else "0"
                 build_slots = [
                     _make_equipped_slot("weapon", "Зброя", w_code, w_name, w_tier, w_stats_str, w_stat_badge, max(1, weapons_needed) if has_weapon else 0, has_weapon),
                     _make_equipped_slot("helmet", "Шолом", h_code, f"Шолом {roman_by_tier.get(h_tier, '')}".strip() if h_tier > 0 else "Шолом (немає)", h_tier, f"💥 +{int(h_crit_dmg)}% Крит-урон" if h_crit_dmg > 0 else "Не одягнено", f"💥 +{int(h_crit_dmg)}%" if h_crit_dmg > 0 else "0%", max(1, armor_sets_needed) if h_tier > 0 else 0, h_tier > 0),
-                    _make_equipped_slot("chest", "Броня", c_code, f"Броня {roman_by_tier.get(c_tier, '')}".strip() if c_tier > 0 else "Броня (немає)", c_tier, f"🛡️ +{int(round(c_arm))} Броня" if c_arm > 0 else "Не одягнено", f"🛡️ {int(round(c_arm))}" if c_arm > 0 else "0", max(1, armor_sets_needed) if c_tier > 0 else 0, c_tier > 0),
-                    _make_equipped_slot("pants", "Штани", p_code, f"Штани {roman_by_tier.get(p_tier, '')}".strip() if p_tier > 0 else "Штани (немає)", p_tier, f"🛡️ +{int(round(p_arm))} Броня" if p_arm > 0 else "Не одягнено", f"🛡️ {int(round(p_arm))}" if p_arm > 0 else "0", max(1, armor_sets_needed) if p_tier > 0 else 0, p_tier > 0),
+                    _make_equipped_slot("chest", "Броня", c_code, "Броня (сума з штанами)" if arm_eq > 0 else "Броня (немає)", c_tier, arm_label, arm_badge, max(1, armor_sets_needed) if c_tier > 0 else 0, c_tier > 0),
+                    _make_equipped_slot("pants", "Штани", p_code, "Штани (сума з бронею)" if arm_eq > 0 else "Штани (немає)", p_tier, arm_label, arm_badge, max(1, armor_sets_needed) if p_tier > 0 else 0, p_tier > 0),
                     _make_equipped_slot("boots", "Чоботи", b_code, f"Чоботи {roman_by_tier.get(b_tier, '')}".strip() if b_tier > 0 else "Чоботи (немає)", b_tier, f"💨 +{int(b_ddg)}% Ухил" if b_ddg > 0 else "Не одягнено", f"💨 +{int(b_ddg)}%" if b_ddg > 0 else "0%", max(1, armor_sets_needed) if b_tier > 0 else 0, b_tier > 0),
                     _make_equipped_slot("gloves", "Рукавиці", g_code, f"Рукавиці {roman_by_tier.get(g_tier, '')}".strip() if g_tier > 0 else "Рукавиці (немає)", g_tier, f"🎯 +{int(g_prec)}% Точність" if g_prec > 0 else "Не одягнено", f"🎯 +{int(g_prec)}%" if g_prec > 0 else "0%", max(1, armor_sets_needed) if g_tier > 0 else 0, g_tier > 0),
                     {
