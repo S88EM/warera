@@ -249,7 +249,7 @@ class EquipmentScannerApp:
                     return
                 await asyncio.sleep(1)
 
-            if self.pricing_mode == "history":
+            if self.pricing_mode == "history" and not self.is_paused and config.is_equipment_scanner_enabled():
                 try:
                     new_tx = await sync_all_history(days=3, items=self.equipment_list, quiet=True)
                     if new_tx > 0:

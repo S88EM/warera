@@ -61,7 +61,15 @@ WARERA_X_GR: str = os.getenv("WARERA_X_GR", "")
 WARERA_EQUIPMENT_API_URL: str = os.getenv("WARERA_EQUIPMENT_API_URL", "https://api6.warera.io/trpc")
 
 # Equipment scanner settings
+ENABLE_EQUIPMENT_SCANNER: bool = os.getenv("ENABLE_EQUIPMENT_SCANNER", "true").lower() in ("true", "1", "yes")
 EQUIPMENT_SCAN_INTERVAL: int = int(os.getenv("EQUIPMENT_SCAN_INTERVAL", "1"))
+
+
+def is_equipment_scanner_enabled() -> bool:
+    raw = os.getenv("ENABLE_EQUIPMENT_SCANNER")
+    if raw is not None:
+        return raw.strip().lower() in ("true", "1", "yes")
+    return ENABLE_EQUIPMENT_SCANNER
 EQUIPMENT_MIN_DISCOUNT: float = float(os.getenv("EQUIPMENT_MIN_DISCOUNT", "5.0"))
 EQUIPMENT_GOD_ROLL_THRESHOLD: float = float(os.getenv("EQUIPMENT_GOD_ROLL_THRESHOLD", "80.0"))
 

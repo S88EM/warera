@@ -133,6 +133,10 @@ def apply_configuration(opts: dict):
     enable_tg = opts.get("enable_telegram_alerts", True)
     os.environ["ENABLE_TELEGRAM_ALERTS"] = "true" if enable_tg else "false"
 
+    # Equipment scanner toggle
+    enable_equip = bool(opts.get("enable_equipment_scanner", True))
+    os.environ["ENABLE_EQUIPMENT_SCANNER"] = "true" if enable_equip else "false"
+
     # Proxy scope toggle
     proxy_market_only = bool(opts.get("proxy_market_only", False))
     os.environ["PROXY_MARKET_ONLY"] = "true" if proxy_market_only else "false"

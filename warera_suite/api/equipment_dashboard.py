@@ -410,7 +410,8 @@ async def handle_calculator(request: web.Request) -> web.Response:
             )
 
             if opt_result.get("status") == "ok":
-                await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
+                if config.is_equipment_scanner_enabled() and not (_app_instance and getattr(_app_instance, "is_paused", False)):
+                    await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
                 calc_result = opt_result
             else:
                 calc = CombatDamageCalculator(market_app=_app_instance)

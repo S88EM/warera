@@ -280,6 +280,8 @@ class WarEraClient:
         min_skills: Optional[Dict[str, float]] = None,
     ) -> List[Dict[str, Any]]:
         """Fetch active market offers for equipment or weapons, optionally filtered by minSkills."""
+        if not config.is_equipment_scanner_enabled():
+            return []
         url = f"{getattr(config, 'WARERA_EQUIPMENT_API_URL', 'https://api6.warera.io/trpc')}/itemOffer.getItemOffers"
         client = await self.get_equip_client()
 
