@@ -27,11 +27,31 @@ API_KEY: str = get_api_key()
 API_BASE_URL: str = os.getenv("WARERA_API_BASE_URL", "https://api2.warera.io/trpc")
 SYNC_API_BASE_URL: str = os.getenv("WARERA_SYNC_API_BASE_URL", "https://api2.warera.io/trpc")
 WARERA_PROXY: str = os.getenv("WARERA_PROXY", "").strip()
+PROXY_MARKET_ONLY: bool = os.getenv("PROXY_MARKET_ONLY", "false").lower() in ("true", "1", "yes")
 
 
 def get_warera_proxy() -> Optional[str]:
     proxy = os.getenv("WARERA_PROXY", WARERA_PROXY).strip()
     return proxy or None
+
+
+def is_proxy_market_only() -> bool:
+    raw = os.getenv("PROXY_MARKET_ONLY")
+    if raw is not None:
+        return raw.strip().lower() in ("true", "1", "yes")
+    return PROXY_MARKET_ONLY
+
+
+def get_api_proxy() -> Optional[str]:
+    """Proxy for official API (get_client / sync_history). None when proxy_market_only is enabled."""
+    if is_proxy_market_only():
+        return None
+    return get_warera_proxy()
+
+
+def get_market_proxy() -> Optional[str]:
+    """Proxy for session-based equipment market scanner (get_equip_client / api6)."""
+    return get_warera_proxy()
 
 # Session authentication for Equipment & Weapon Market
 DEFAULT_COOKIE = ''

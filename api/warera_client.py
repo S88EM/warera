@@ -76,7 +76,7 @@ class WarEraClient:
                 headers=headers,
                 timeout=15.0,
                 follow_redirects=True,
-                proxy=config.get_warera_proxy(),
+                proxy=config.get_api_proxy(),
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
             )
         return self._client
@@ -98,7 +98,7 @@ class WarEraClient:
                 headers=session_headers,
                 timeout=12.0,
                 follow_redirects=True,
-                proxy=config.get_warera_proxy(),
+                proxy=config.get_market_proxy(),
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
             )
         return self._equip_client

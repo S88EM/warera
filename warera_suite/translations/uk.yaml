@@ -62,6 +62,9 @@ configuration:
   warera_proxy:
     name: "Зовнішній проксі для WarEra API"
     description: "Опціонально: http://user:pass@ip:port або socks5://user:pass@ip:port (перекриває WARP, якщо заповнено)"
+  proxy_market_only:
+    name: "Проксі тільки для сканера маркета (Cookies)"
+    description: "Якщо увімкнено: через проксі йде лише сканер спорядження (api6 + Cookies), а офіційне API (клан, битви, ліга з API Key) іде напряму"
   require_proxy:
     name: "Kill Switch (лише через проксі)"
     description: "Забороняє запуск аддона, якщо проксі не заданий або не відповідає (гарантує, що реальний IP не засвітиться)"

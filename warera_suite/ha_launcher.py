@@ -133,6 +133,10 @@ def apply_configuration(opts: dict):
     enable_tg = opts.get("enable_telegram_alerts", True)
     os.environ["ENABLE_TELEGRAM_ALERTS"] = "true" if enable_tg else "false"
 
+    # Proxy scope toggle
+    proxy_market_only = bool(opts.get("proxy_market_only", False))
+    os.environ["PROXY_MARKET_ONLY"] = "true" if proxy_market_only else "false"
+
     # Equipment qualities toggles
     qualities = []
     if opts.get("monitor_mythic", True):
@@ -200,9 +204,11 @@ async def main():
     print(f"[HA Launcher] 🔒 Захист снайпер-бота паролем: {'Увімкнено (пароль встановлено)' if bot_pwd else 'Вимкнено (вільний доступ)'}")
     warera_proxy = os.environ.get("WARERA_PROXY", "").strip()
     require_proxy = bool(opts.get("require_proxy", False))
+    proxy_market_only = bool(opts.get("proxy_market_only", False))
     if warera_proxy:
         masked_proxy = warera_proxy.split("@")[-1] if "@" in warera_proxy else warera_proxy
-        print(f"[HA Launcher] 🛡️ WarEra API проксі: Увімкнено ({masked_proxy})")
+        scope_label = "ТІЛЬКИ сканер маркета (api6 + Cookies); офіційне API напряму" if proxy_market_only else "УСІ запити до WarEra API"
+        print(f"[HA Launcher] 🛡️ WarEra API проксі: Увімкнено ({masked_proxy}) | Режим: {scope_label}")
         try:
             import httpx
             async with httpx.AsyncClient(proxy=warera_proxy, timeout=10.0) as p_client:
