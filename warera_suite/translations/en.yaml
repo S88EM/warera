@@ -62,3 +62,6 @@ configuration:
   warera_proxy:
     name: "External Proxy for WarEra API"
     description: "Optional: http://user:pass@ip:port or socks5://user:pass@ip:port (overrides WARP if set)"
+  require_proxy:
+    name: "Kill Switch (Proxy Only)"
+    description: "Refuse to start the add-on if the proxy is missing or unreachable (prevents leaking your real IP)"

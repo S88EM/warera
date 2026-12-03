@@ -199,11 +199,27 @@ async def main():
     bot_pwd = os.environ.get("SNIPER_BOT_PASSWORD", "")
     print(f"[HA Launcher] 🔒 Захист снайпер-бота паролем: {'Увімкнено (пароль встановлено)' if bot_pwd else 'Вимкнено (вільний доступ)'}")
     warera_proxy = os.environ.get("WARERA_PROXY", "").strip()
+    require_proxy = bool(opts.get("require_proxy", False))
     if warera_proxy:
         masked_proxy = warera_proxy.split("@")[-1] if "@" in warera_proxy else warera_proxy
         print(f"[HA Launcher] 🛡️ WarEra API проксі: Увімкнено ({masked_proxy})")
+        try:
+            import httpx
+            async with httpx.AsyncClient(proxy=warera_proxy, timeout=10.0) as p_client:
+                resp = await p_client.get("https://api.ipify.org?format=json")
+                resp.raise_for_status()
+                outbound_ip = resp.json().get("ip", "unknown")
+            print(f"[HA Launcher] 🌍 Перевірений вихідний IP через проксі: {outbound_ip}")
+        except Exception as e:
+            print(f"[HA Launcher] ⚠️ Не вдалося перевірити проксі: {e}")
+            if require_proxy:
+                print("[HA Launcher] ❌ [Kill Switch] Проксі не відповідає! Запуск скасовано, щоб не світити реальний IP.")
+                sys.exit(1)
     else:
         print("[HA Launcher] 🌐 WarEra API проксі: Вимкнено (пряме підключення)")
+        if require_proxy:
+            print("[HA Launcher] ❌ [Kill Switch] Проксі не налаштовано, а require_proxy=true! Запуск скасовано.")
+            sys.exit(1)
     print("-" * 65)
 
     from orchestrator import TaskOrchestrator
