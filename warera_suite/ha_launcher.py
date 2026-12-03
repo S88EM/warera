@@ -213,13 +213,31 @@ async def main():
         masked_proxy = warera_proxy.split("@")[-1] if "@" in warera_proxy else warera_proxy
         scope_label = "ТІЛЬКИ сканер маркета (api6 + Cookies); офіційне API напряму" if proxy_market_only else "УСІ запити до WarEra API"
         print(f"[HA Launcher] 🛡️ WarEra API проксі: Увімкнено ({masked_proxy}) | Режим: {scope_label}")
+        import httpx
+
+        direct_ip = None
+        if proxy_market_only:
+            try:
+                async with httpx.AsyncClient(proxy=None, trust_env=False, timeout=10.0) as d_client:
+                    d_resp = await d_client.get("https://api.ipify.org?format=json")
+                    d_resp.raise_for_status()
+                    direct_ip = d_resp.json().get("ip", "unknown")
+                print(f"[HA Launcher] 🏠 Офіційне API (API Key, напряму): {direct_ip}")
+            except Exception as e:
+                print(f"[HA Launcher] ⚠️ Не вдалося визначити прямий IP: {e}")
+
         try:
-            import httpx
-            async with httpx.AsyncClient(proxy=warera_proxy, timeout=10.0) as p_client:
+            async with httpx.AsyncClient(proxy=warera_proxy, trust_env=False, timeout=10.0) as p_client:
                 resp = await p_client.get("https://api.ipify.org?format=json")
                 resp.raise_for_status()
                 outbound_ip = resp.json().get("ip", "unknown")
-            print(f"[HA Launcher] 🌍 Перевірений вихідний IP через проксі: {outbound_ip}")
+            if proxy_market_only:
+                print(f"[HA Launcher] 🛡️ Маркет (Cookies, через проксі): {outbound_ip}")
+            else:
+                print(f"[HA Launcher] 🌍 Перевірений вихідний IP через проксі: {outbound_ip}")
+            if require_proxy and direct_ip and outbound_ip == direct_ip:
+                print("[HA Launcher] ❌ [Kill Switch] IP проксі збігається з прямим IP! Запуск скасовано.")
+                sys.exit(1)
         except Exception as e:
             print(f"[HA Launcher] ⚠️ Не вдалося перевірити проксі: {e}")
             if require_proxy:

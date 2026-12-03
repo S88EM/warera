@@ -77,6 +77,7 @@ class WarEraClient:
                 timeout=15.0,
                 follow_redirects=True,
                 proxy=config.get_api_proxy(),
+                trust_env=False,
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
             )
         return self._client
@@ -99,6 +100,7 @@ class WarEraClient:
                 timeout=12.0,
                 follow_redirects=True,
                 proxy=config.get_market_proxy(),
+                trust_env=False,
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
             )
         return self._equip_client
