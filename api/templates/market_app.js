@@ -246,7 +246,7 @@
                             +${Number(d.potential_profit).toFixed(2)}
                         </td>
                         <td class="p-3.5 text-center whitespace-nowrap">
-                            <a href="${d.url || `https://app.warera.io/market/equipments?item=${d.item_code}`}" target="_blank" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg shadow inline-flex items-center space-x-1 transition">
+                            <a href="${d.url || `https://app.warera.io/market/equipments?item=${d.item_code}`}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg shadow inline-flex items-center space-x-1 transition">
                                 <span>Купити</span>
                                 <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
                             </a>
@@ -443,7 +443,7 @@
                             <td class="p-3 text-center font-mono text-xs text-gray-400">${state}%</td>
                             <td class="p-3 font-mono text-xs text-gray-400 truncate max-w-[120px]">${userId.slice(0, 10)}...</td>
                             <td class="p-3 text-center">
-                                <a href="https://app.warera.io/market/equipments?item=${itemCode}" target="_blank" class="text-blue-400 hover:text-blue-300 text-xs">
+                                <a href="https://app.warera.io/market/equipments?item=${itemCode}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 text-xs">
                                     <i class="fa-solid fa-arrow-up-right-from-square"></i>
                                 </a>
                             </td>

@@ -266,7 +266,7 @@
                                 <button onclick="openModal('${b.battleId}', 'round')" class="px-2.5 py-1 rounded-lg bg-darkbg hover:bg-hoverbg border border-bordercolor text-xs text-gray-300 hover:text-white transition flex items-center gap-1.5">
                                     <i class="fa-solid fa-list-ol text-purple-400"></i> Рейтинг
                                 </button>
-                                <a href="${b.wareraUrl}" target="_blank" class="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md shadow-purple-600/30 transition flex items-center gap-1.5">
+                                <a href="${b.wareraUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md shadow-purple-600/30 transition flex items-center gap-1.5">
                                     <i class="fa-solid fa-arrow-up-right-from-square"></i> На WarEra
                                 </a>
                             </div>

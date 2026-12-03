@@ -1772,11 +1772,11 @@
                         if (isEquipped) {
                             priceHtml = `<div class="text-right shrink-0"><div class="text-[11px] font-bold text-emerald-400">На тобі</div><div class="text-[10px] text-gray-400 font-mono">0 Coins</div></div>`;
                         } else if (item.item_code === 'knife' && strat.is_naked) {
-                            priceHtml = `<a href="https://app.warera.io/market/equipments" target="_blank" class="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-rose-300 text-[10px] font-bold whitespace-nowrap shrink-0">Купити</a>`;
+                            priceHtml = `<a href="https://app.warera.io/market/equipments" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-rose-300 text-[10px] font-bold whitespace-nowrap shrink-0">Купити</a>`;
                         } else {
                             const buyPriceLabel = item.total_price > 0 ? `${formatNumber(item.total_price)}` : `${item.unit_price}`;
                             priceHtml = `
-                                <a href="${item.url}" target="_blank" class="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-right shrink-0 transition block group" title="Купити ${cleanName} (${item.qty_needed} шт)">
+                                <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-right shrink-0 transition block group" title="Купити ${cleanName} (${item.qty_needed} шт)">
                                     <div class="font-mono text-[11px] font-bold text-emerald-300 group-hover:text-white whitespace-nowrap">${buyPriceLabel} Coins</div>
                                     <div class="font-mono text-[10px] text-gray-300 group-hover:text-white">×${item.qty_needed} <i class="fa-solid fa-arrow-up-right-from-square text-[8px] ml-0.5"></i></div>
                                 </a>
