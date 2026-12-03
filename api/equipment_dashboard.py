@@ -201,14 +201,17 @@ async def _refresh_live_gear_prices(client: Any, opt_result: Dict[str, Any], opt
 
     keys = list(unique_queries.keys())
     tasks = [
-        client.get_equipment_offers(code, limit=1, min_skills=unique_queries[(s_type, code, roll_q)])
+        client.get_equipment_offers(code, limit=1, min_skills=unique_queries[(s_type, code, roll_q)], allow_on_demand=True)
         for (s_type, code, roll_q) in keys
     ]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     live_prices: Dict[tuple, float] = {}
+    fetched_offers_by_item: Dict[str, List[Dict[str, Any]]] = {}
     for key, res in zip(keys, results):
         if isinstance(res, list) and res:
+            code = key[1]
+            fetched_offers_by_item.setdefault(code, []).extend(res)
             raw_p = res[0].get("price") or res[0].get("money")
             try:
                 p_val = float(raw_p)
@@ -216,6 +219,13 @@ async def _refresh_live_gear_prices(client: Any, opt_result: Dict[str, Any], opt
                     live_prices[key] = round(p_val, 2)
             except (ValueError, TypeError):
                 pass
+
+    if fetched_offers_by_item:
+        try:
+            from market_cache import save_market_cheapest_cache
+            save_market_cheapest_cache(fetched_offers_by_item)
+        except Exception as e:
+            logger.debug(f"Failed to persist on-demand market offers to cache: {e}")
 
     if not live_prices:
         return
@@ -410,8 +420,7 @@ async def handle_calculator(request: web.Request) -> web.Response:
             )
 
             if opt_result.get("status") == "ok":
-                if config.is_equipment_scanner_enabled() and not (_app_instance and getattr(_app_instance, "is_paused", False)):
-                    await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
+                await _refresh_live_gear_prices(client, opt_result, GearOptimizer)
                 calc_result = opt_result
             else:
                 calc = CombatDamageCalculator(market_app=_app_instance)
