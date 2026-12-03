@@ -86,6 +86,7 @@ def load_ha_options() -> dict:
         "warera_cookie": os.getenv("WARERA_COOKIE", ""),
         "warera_x_vid": os.getenv("WARERA_X_VID", ""),
         "warera_x_gr": os.getenv("WARERA_X_GR", ""),
+        "warera_proxy": os.getenv("WARERA_PROXY", ""),
     }
 
     for k, v in fallbacks.items():
@@ -110,6 +111,7 @@ def apply_configuration(opts: dict):
         "warera_cookie": "WARERA_COOKIE",
         "warera_x_vid": "WARERA_X_VID",
         "warera_x_gr": "WARERA_X_GR",
+        "warera_proxy": "WARERA_PROXY",
         "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
         "telegram_sniper_bot_token": "TELEGRAM_SNIPER_BOT_TOKEN",
         "sniper_bot_password": "SNIPER_BOT_PASSWORD",
@@ -196,6 +198,12 @@ async def main():
     print(f"[HA Launcher] 🎯 Поріг снайпінгу фіолу: ≤ {max_dmg} dmg (відсіювання вище)")
     bot_pwd = os.environ.get("SNIPER_BOT_PASSWORD", "")
     print(f"[HA Launcher] 🔒 Захист снайпер-бота паролем: {'Увімкнено (пароль встановлено)' if bot_pwd else 'Вимкнено (вільний доступ)'}")
+    warera_proxy = os.environ.get("WARERA_PROXY", "").strip()
+    if warera_proxy:
+        masked_proxy = warera_proxy.split("@")[-1] if "@" in warera_proxy else warera_proxy
+        print(f"[HA Launcher] 🛡️ WarEra API проксі: Увімкнено ({masked_proxy})")
+    else:
+        print("[HA Launcher] 🌐 WarEra API проксі: Вимкнено (пряме підключення)")
     print("-" * 65)
 
     from orchestrator import TaskOrchestrator

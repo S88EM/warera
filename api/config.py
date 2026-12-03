@@ -26,6 +26,12 @@ def get_api_key() -> str:
 API_KEY: str = get_api_key()
 API_BASE_URL: str = os.getenv("WARERA_API_BASE_URL", "https://api2.warera.io/trpc")
 SYNC_API_BASE_URL: str = os.getenv("WARERA_SYNC_API_BASE_URL", "https://api2.warera.io/trpc")
+WARERA_PROXY: str = os.getenv("WARERA_PROXY", "").strip()
+
+
+def get_warera_proxy() -> Optional[str]:
+    proxy = os.getenv("WARERA_PROXY", WARERA_PROXY).strip()
+    return proxy or None
 
 # Session authentication for Equipment & Weapon Market
 DEFAULT_COOKIE = ''

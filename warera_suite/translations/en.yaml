@@ -56,3 +56,9 @@ configuration:
   warera_x_gr:
     name: "Header x-gr"
     description: "Graphics renderer fingerprint x-gr"
+  use_warp_proxy:
+    name: "Cloudflare WARP Proxy (Built-in)"
+    description: "Automatically run a local Cloudflare WARP SOCKS5 proxy for WarEra API requests only"
+  warera_proxy:
+    name: "External Proxy for WarEra API"
+    description: "Optional: http://user:pass@ip:port or socks5://user:pass@ip:port (overrides WARP if set)"

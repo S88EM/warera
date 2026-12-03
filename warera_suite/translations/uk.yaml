@@ -56,3 +56,9 @@ configuration:
   warera_x_gr:
     name: "Заголовок x-gr"
     description: "Графічний рендерер x-gr"
+  use_warp_proxy:
+    name: "Cloudflare WARP проксі (вбудований)"
+    description: "Автоматично запускати локальний Cloudflare WARP SOCKS5-проксі тільки для запитів до WarEra API"
+  warera_proxy:
+    name: "Зовнішній проксі для WarEra API"
+    description: "Опціонально: http://user:pass@ip:port або socks5://user:pass@ip:port (перекриває WARP, якщо заповнено)"

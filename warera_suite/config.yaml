@@ -1,6 +1,6 @@
 name: "WarEra Suite"
 slug: "warera_suite"
-version: "2.3.49"
+version: "2.3.50"
 description: "Автономний комплекс для WarEra: Штаб клану (Combat Intelligence), сканер битв і баунті (Purple Sniper), сканер ринку спорядження з Web UI та Telegram сповіщеннями"
 url: "https://warera.io"
 arch:
@@ -41,6 +41,8 @@ options:
   warera_cookie: ""
   warera_x_vid: ""
   warera_x_gr: ""
+  use_warp_proxy: false
+  warera_proxy: ""
 schema:
   enable_telegram_alerts: bool
   enable_equipment_scanner: bool
@@ -65,3 +67,5 @@ schema:
   warera_cookie: str?
   warera_x_vid: str?
   warera_x_gr: str?
+  use_warp_proxy: bool?
+  warera_proxy: str?

@@ -73,7 +73,7 @@ async def sync_all_history(days: int = 3, items: list = None, quiet: bool = Fals
         console.print(f"\n[bold cyan]Синхронізація історії транзакцій за {days} дні для {len(items_to_sync)} предметів...[/bold cyan]")
     
     total_new = 0
-    async with httpx.AsyncClient(headers=headers, timeout=15.0) as client:
+    async with httpx.AsyncClient(headers=headers, timeout=15.0, proxy=config.get_warera_proxy()) as client:
         tasks = [sync_item_history(client, db, code, days=days) for code in items_to_sync]
         results = await asyncio.gather(*tasks)
 
