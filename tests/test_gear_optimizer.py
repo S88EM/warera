@@ -307,3 +307,39 @@ def test_evaluate_equipped_set_computes_max_damage_for_equipped_gear(sample_play
     assert all(s["total_price"] == 0.0 and s["already_equipped"] is True for s in gear_slots)
     weapon_slot = next(s for s in gear_slots if s["slot"] == "weapon")
     assert "120" in weapon_slot["stat_badge"]
+
+
+def test_optimize_level53_mastery_no_double_count_and_level70_override(sample_player, mock_market_cache):
+    lvl53_player = dict(sample_player)
+    lvl53_player["level"] = 53
+    lvl53_player["prestige"] = 1
+    lvl53_player["leveling"] = {
+        "level": 53,
+        "totalSkillPoints": 200,
+        "prestigeLevel": 1,
+        "masteryMigratedAt": "2026-12-06T16:04:44.569Z",
+    }
+
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        res_default = GearOptimizer().optimize_set_for_target(
+            lvl53_player,
+            target_damage=2_000_000,
+            selected_weapon="sniper",
+            selected_ammo="ammo",
+            selected_food="steak",
+            custom_prestige=None,
+        )
+        res_lvl70 = GearOptimizer().optimize_set_for_target(
+            lvl53_player,
+            target_damage=2_000_000,
+            selected_weapon="sniper",
+            selected_ammo="ammo",
+            selected_food="steak",
+            custom_prestige=20,
+        )
+
+    assert res_default["player"]["mastery_points"] == 3
+    assert res_default["player"]["total_skill_points"] == 200
+    assert res_lvl70["player"]["mastery_points"] == 20
+    assert res_lvl70["player"]["total_skill_points"] == 200
+    assert res_lvl70["best_strategy"]["avg_dmg_per_hit"] > res_default["best_strategy"]["avg_dmg_per_hit"]

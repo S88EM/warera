@@ -21,10 +21,13 @@ from combat_constants import (
     SCRAP_RECOVERY_BY_TIER,
     AMMO_SPECS,
     DEFAULT_MARKET_PRICES,
+    MASTERY_SIM_ATK_PER_POINT,
     merge_live_consumables,
     extract_player_combat_profile,
     extract_loot_chance_ratio,
     estimate_expected_cases,
+    extract_mastery_points,
+    extract_total_skill_points,
 )
 
 logger = logging.getLogger("WarEraCombatCalculator")
@@ -361,11 +364,11 @@ class CombatDamageCalculator:
             rank_bonus_pct = float(player_member.get("rank_bonus_pct") or skills.get("attack", {}).get("militaryRankPercent", 0.0))
         rank_mult = 1.0 + (rank_bonus_pct / 100.0)
 
-        # Prestige: +1 SP per prestige point. If custom prestige exceeds base, add +5 attack per point
-        member_prestige = int(player_member.get("prestige", 0) or 0)
-        curr_prestige = int(custom_prestige) if custom_prestige is not None else member_prestige
-        if curr_prestige > member_prestige:
-            base_atk += (curr_prestige - member_prestige) * 5.0
+        # Mastery Points (1 per level above 50, up to 20 at level 70); skills.value already includes real mastery.
+        member_mastery = extract_mastery_points(player_member)
+        curr_mastery = max(0, int(custom_prestige)) if custom_prestige is not None else member_mastery
+        if curr_mastery != member_mastery:
+            base_atk = max(100.0, base_atk + (curr_mastery - member_mastery) * MASTERY_SIM_ATK_PER_POINT)
 
         # 4. Pill Status and Session Duration
         if theoretical_mode:
@@ -1150,6 +1153,9 @@ class CombatDamageCalculator:
             "player": {
                 "username": uname,
                 "level": lvl,
+                "prestige": curr_mastery,
+                "mastery_points": curr_mastery,
+                "total_skill_points": extract_total_skill_points(player_member),
                 "health_max": health_max,
                 "health_curr": health_curr,
                 "health_regen": health_regen,

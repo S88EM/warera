@@ -83,7 +83,15 @@ class WarEraClient:
         return self._client
 
     async def get_equip_client(self) -> httpx.AsyncClient:
-        """Returns session-authenticated AsyncClient for live equipment market offers."""
+        """Returns session-authenticated AsyncClient for live equipment market offers.
+        Fail-closed: refuses to create a client without a configured market proxy.
+        """
+        market_proxy = config.get_market_proxy()
+        if not market_proxy:
+            raise RuntimeError(
+                "Market proxy is not configured (WARERA_PROXY is empty). "
+                "Refusing direct connection to equipment market (anti-IP-leak)."
+            )
         if self._equip_client is None or self._equip_client.is_closed:
             session_headers = {
                 "accept": "*/*",
@@ -99,7 +107,7 @@ class WarEraClient:
                 headers=session_headers,
                 timeout=12.0,
                 follow_redirects=True,
-                proxy=config.get_market_proxy(),
+                proxy=market_proxy,
                 trust_env=False,
                 limits=httpx.Limits(max_keepalive_connections=30, max_connections=50),
             )
@@ -284,6 +292,12 @@ class WarEraClient:
     ) -> List[Dict[str, Any]]:
         """Fetch active market offers for equipment or weapons, optionally filtered by minSkills."""
         if not allow_on_demand and not config.is_equipment_scanner_enabled():
+            return []
+        if not config.get_market_proxy():
+            logger.warning(
+                "Blocked equipment market request (%s): WARERA_PROXY is not configured (fail-closed anti-IP-leak).",
+                item_code,
+            )
             return []
         url = f"{getattr(config, 'WARERA_EQUIPMENT_API_URL', 'https://api6.warera.io/trpc')}/itemOffer.getItemOffers"
         client = await self.get_equip_client()

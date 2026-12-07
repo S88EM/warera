@@ -3,7 +3,14 @@ Shared combat constants, consumable specifications, and helper utilities
 used by both CombatDamageCalculator and GearOptimizer.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple
+
+MAX_BASE_SKILL_LEVEL = 50
+MAX_CHARACTER_LEVEL = 70
+MAX_MASTERY_POINTS = MAX_CHARACTER_LEVEL - MAX_BASE_SKILL_LEVEL  # 20
+# Simulation delta per MP when manually overriding mastery in the calculator:
+# +2 MP ~ +25 base attack (+1 Attack mastery level), smooth for +1 MP increments.
+MASTERY_SIM_ATK_PER_POINT = 12.5
 
 # Consumable food specs: % of character max HP healed per 1 hunger unit
 FOOD_SPECS: Dict[str, Dict[str, Any]] = {
@@ -150,25 +157,78 @@ def estimate_expected_cases(
     return expected_case1, expected_case2
 
 
+def extract_spent_mastery_points(skills: Optional[Dict[str, Any]]) -> Tuple[int, int]:
+    """Returns (spent_mastery_points, total_mastery_levels) from skills dict using triangular cost m*(m+1)//2."""
+    if not isinstance(skills, dict):
+        return 0, 0
+    spent_mp = 0
+    total_levels = 0
+    for sk in skills.values():
+        if not isinstance(sk, dict):
+            continue
+        m = max(0, int(sk.get("mastery") or 0))
+        if m > 0:
+            spent_mp += m * (m + 1) // 2
+            total_levels += m
+    return spent_mp, total_levels
+
+
+def extract_mastery_points(player_member: Dict[str, Any]) -> int:
+    """Extracts total Mastery Points (1 per level above 50, up to 20 at level 70), with legacy fallback."""
+    leveling = player_member.get("leveling") or {}
+    lvl = int(player_member.get("level") or leveling.get("level") or 1)
+    if lvl > MAX_BASE_SKILL_LEVEL:
+        return max(0, lvl - MAX_BASE_SKILL_LEVEL)
+    if player_member.get("mastery_points") is not None:
+        return max(0, int(player_member["mastery_points"]))
+    spent_mp, _ = extract_spent_mastery_points(player_member.get("skills"))
+    if spent_mp > 0:
+        return spent_mp
+    if leveling.get("masteryMigratedAt"):
+        return 0
+    return max(
+        0,
+        int(
+            player_member.get("prestige")
+            or leveling.get("prestige")
+            or leveling.get("prestigeLevel")
+            or 0
+        ),
+    )
+
+
+def extract_total_skill_points(player_member: Dict[str, Any]) -> int:
+    """Extracts total regular Skill Points (4 per level up to level 50 = max 200 SP)."""
+    leveling = player_member.get("leveling") or {}
+    if player_member.get("total_skill_points"):
+        return int(player_member["total_skill_points"])
+    if leveling.get("totalSkillPoints"):
+        return int(leveling["totalSkillPoints"])
+    lvl = int(player_member.get("level") or leveling.get("level") or 1)
+    return min(max(1, lvl), MAX_BASE_SKILL_LEVEL) * 4
+
+
 def extract_player_combat_profile(
     player_member: Dict[str, Any],
     custom_rank_bonus: Optional[float] = None,
     custom_prestige: Optional[int] = None,
     custom_health: Optional[float] = None,
     custom_hunger: Optional[float] = None,
+    custom_mastery: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Extracts normalized player stats, pools, rank multiplier, and prestige SPs."""
+    """Extracts normalized player stats, pools, rank multiplier, and mastery SPs."""
     uname = player_member.get("username", "Боєць")
-    lvl = int(player_member.get("level", 1))
+    leveling = player_member.get("leveling") or {}
+    lvl = int(player_member.get("level") or leveling.get("level") or 1)
     skills = player_member.get("skills") or {}
 
-    if custom_prestige is not None:
-        prestige_val = max(0, int(custom_prestige))
+    override_mastery = custom_mastery if custom_mastery is not None else custom_prestige
+    base_mastery = extract_mastery_points(player_member)
+    if override_mastery is not None:
+        mastery_val = max(0, int(override_mastery))
     else:
-        prestige_val = int(
-            player_member.get("prestige")
-            or player_member.get("leveling", {}).get("prestige", 0)
-        )
+        mastery_val = base_mastery
+    total_skill_points = extract_total_skill_points(player_member)
 
     if custom_rank_bonus is not None:
         rank_bonus_pct = max(0.0, float(custom_rank_bonus))
@@ -200,8 +260,11 @@ def extract_player_combat_profile(
         "username": uname,
         "level": lvl,
         "skills": skills,
-        "prestige": prestige_val,
-        "total_skill_points": lvl * 4 + prestige_val,
+        "prestige": mastery_val,
+        "mastery_points": mastery_val,
+        "base_mastery_points": base_mastery,
+        "mastery_delta": mastery_val - base_mastery,
+        "total_skill_points": total_skill_points,
         "rank_bonus_pct": rank_bonus_pct,
         "rank_mult": 1.0 + (rank_bonus_pct / 100.0),
         "health_max": health_max,

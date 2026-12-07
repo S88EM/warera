@@ -492,7 +492,7 @@
                                     <span class="${roleColor}">${m.role_label}</span>
                                     <span>·</span>
                                     <span>Ранг ${m.military_rank}</span>
-                                    ${m.prestige ? `<span class="text-[9px] px-1 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono">P${m.prestige}</span>` : ''}
+                                    ${(m.mastery_points ?? m.prestige) ? `<span class="text-[9px] px-1 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono" title="Mastery Points (${m.mastery_points ?? m.prestige}/20)">M${m.mastery_points ?? m.prestige}</span>` : ''}
                                     <span>·</span>
                                     <span class="${m.is_afk ? 'text-rose-400 font-semibold' : 'text-gray-400'}">${m.last_seen_label}</span>
                                 </div>
@@ -960,11 +960,14 @@
             const parsed = parseInt(val, 10);
             activeCalcPrestige = isNaN(parsed) ? 0 : Math.max(0, parsed);
             const badge = document.getElementById('calcPrestigeBadge');
-            if (badge) badge.innerText = `⭐ Престиж: ${activeCalcPrestige}`;
+            if (badge) badge.innerText = `⭐ Mastery: ${activeCalcPrestige}`;
             const prestigeAutoLabel = document.getElementById('calcPrestigeAutoLabel');
             if (prestigeAutoLabel && activeCalcMember) {
-                const diff = activeCalcPrestige !== (activeCalcMember.prestige || 0);
-                prestigeAutoLabel.innerText = diff ? `⚠️ симуляція` : `✓ з гри: ${activeCalcMember.prestige || 0}`;
+                const baseMastery = (typeof activeCalcMember.mastery_points === 'number')
+                    ? activeCalcMember.mastery_points
+                    : (activeCalcMember.prestige || Math.max(0, (activeCalcMember.level || 0) - 50));
+                const diff = activeCalcPrestige !== baseMastery;
+                prestigeAutoLabel.innerText = diff ? `⚠️ симуляція` : `✓ з гри: ${baseMastery} MP`;
                 prestigeAutoLabel.className = diff ? `text-[10px] text-amber-400 font-mono font-semibold` : `text-[10px] text-purple-400 font-mono font-semibold`;
             }
 
@@ -1014,7 +1017,8 @@
             activeCalcFood = m.target_food || (m.target_use_fish ? 'cookedFish' : 'auto');
             activeCalcWeapon = m.target_weapon || 'auto';
             activeCalcBonus = (typeof m.target_battle_bonus === 'number') ? m.target_battle_bonus : ((typeof customBattleBonus === 'number' && !isNaN(customBattleBonus)) ? customBattleBonus : 84);
-            activeCalcPrestige = (typeof m.target_prestige === 'number') ? m.target_prestige : (m.prestige || (m.leveling && m.leveling.prestige) || 0);
+            const baseMastery = (typeof m.mastery_points === 'number') ? m.mastery_points : (m.prestige || Math.max(0, (m.level || 0) - 50));
+            activeCalcPrestige = (typeof m.target_prestige === 'number') ? m.target_prestige : baseMastery;
             activeCalcRankBonus = (typeof m.target_rank_bonus === 'number') ? m.target_rank_bonus : ((typeof m.rank_bonus_pct === 'number') ? m.rank_bonus_pct : (m.skills?.attack?.militaryRankPercent || 0));
             activeIsBuildLocked = isTheo ? false : !!m.is_build_locked;
             activeSelectedStrat = isTheo ? null : (m.saved_build || null);
@@ -1051,7 +1055,7 @@
             const rankEl = document.getElementById('calcUserRank');
             if (rankEl) rankEl.innerText = `Ранг ${m.military_rank || 0} (+${activeCalcRankBonus}%)`;
             const prestigeBadge = document.getElementById('calcPrestigeBadge');
-            if (prestigeBadge) prestigeBadge.innerText = `⭐ Престиж: ${activeCalcPrestige}`;
+            if (prestigeBadge) prestigeBadge.innerText = `⭐ Mastery: ${activeCalcPrestige}`;
             const avatarImg = document.getElementById('calcUserAvatar');
             if (avatarImg) avatarImg.src = m.avatar_url || 'https://media.warera.io/images/itemsv2/sniper.png';
 
@@ -1091,8 +1095,9 @@
 
             const prestigeAutoLabel = document.getElementById('calcPrestigeAutoLabel');
             if (prestigeAutoLabel) {
-                prestigeAutoLabel.innerText = `✓ з гри: ${activeCalcPrestige}`;
-                prestigeAutoLabel.className = 'text-[10px] text-purple-400 font-mono font-semibold';
+                const masteryDiff = activeCalcPrestige !== baseMastery;
+                prestigeAutoLabel.innerText = masteryDiff ? `⚠️ симуляція` : `✓ з гри: ${baseMastery} MP`;
+                prestigeAutoLabel.className = masteryDiff ? 'text-[10px] text-amber-400 font-mono font-semibold' : 'text-[10px] text-purple-400 font-mono font-semibold';
             }
 
             // Reset ammo, food, and weapon buttons
@@ -1278,7 +1283,7 @@
                     : (isTheo
                         ? theoParams
                         : (forceUnlock ? '&unlock=1' : (activeIsBuildLocked ? '&locked=1' : '')));
-                const url = `${basePath ? `${basePath}/` : '/'}api/calculator?nick=${encodeURIComponent(activeCalcMember.username)}&target=${activeCalcTarget}&ammo=${activeCalcAmmo}&food=${activeCalcFood}&bonus=${activeCalcBonus}&prestige=${activeCalcPrestige}&rank_bonus=${activeCalcRankBonus}&weapon=${activeCalcWeapon}${lockQuery}`;
+                const url = `${basePath ? `${basePath}/` : '/'}api/calculator?nick=${encodeURIComponent(activeCalcMember.username)}&target=${activeCalcTarget}&ammo=${activeCalcAmmo}&food=${activeCalcFood}&bonus=${activeCalcBonus}&mastery=${activeCalcPrestige}&prestige=${activeCalcPrestige}&rank_bonus=${activeCalcRankBonus}&weapon=${activeCalcWeapon}${lockQuery}`;
 
                 const resp = await fetch(url);
                 if (reqId !== calcRequestSeq) return;
@@ -1858,6 +1863,7 @@
                         weapon: activeCalcWeapon,
                         food: activeCalcFood,
                         ammo: activeCalcAmmo,
+                        mastery: activeCalcPrestige,
                         prestige: activeCalcPrestige,
                         rank_bonus: activeCalcRankBonus,
                         saved_strategy_key: stratToSave ? stratToSave.strategy_key : null,

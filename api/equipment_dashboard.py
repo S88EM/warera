@@ -143,7 +143,7 @@ async def handle_clan_targets_set(request: web.Request) -> web.Response:
         weapon = data.get("weapon")
         ammo = data.get("ammo")
         food = data.get("food")
-        prestige = data.get("prestige")
+        prestige = data.get("mastery") if data.get("mastery") is not None else data.get("prestige")
         rank_bonus = data.get("rank_bonus")
         saved_strategy_key = data.get("saved_strategy_key")
         saved_strategy_label = data.get("saved_strategy_label")
@@ -346,8 +346,8 @@ async def handle_calculator(request: web.Request) -> web.Response:
         else:
             custom_food_key = None
 
-        # Optional custom prestige and unbounded rank bonus
-        prestige_param = request.query.get("prestige")
+        # Optional custom mastery (with legacy prestige alias) and unbounded rank bonus
+        prestige_param = request.query.get("mastery") if request.query.get("mastery") is not None else request.query.get("prestige")
         custom_prestige = int(prestige_param) if prestige_param is not None and prestige_param.isdigit() else None
 
         rank_param = request.query.get("rank_bonus")

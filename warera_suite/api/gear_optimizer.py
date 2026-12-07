@@ -43,6 +43,7 @@ try:
         DEFAULT_MARKET_PRICES,
         WEAPON_TIERS,
         TIER_NAMES,
+        MASTERY_SIM_ATK_PER_POINT,
         merge_live_consumables,
         extract_player_combat_profile,
         extract_loot_chance_ratio,
@@ -64,6 +65,7 @@ except ImportError:
         DEFAULT_MARKET_PRICES,
         WEAPON_TIERS,
         TIER_NAMES,
+        MASTERY_SIM_ATK_PER_POINT,
         merge_live_consumables,
         extract_player_combat_profile,
         extract_loot_chance_ratio,
@@ -255,6 +257,8 @@ class GearOptimizer:
         lvl = profile["level"]
         skills = profile["skills"]
         prestige_val = profile["prestige"]
+        mastery_val = profile["mastery_points"]
+        mastery_delta = profile["mastery_delta"]
         total_skill_points = profile["total_skill_points"]
         rank_bonus_pct = profile["rank_bonus_pct"]
         rank_mult = profile["rank_mult"]
@@ -279,6 +283,8 @@ class GearOptimizer:
         base_atk = float(player_member.get("base_attack") or skills.get("attack", {}).get("value", 100)) + float(
             (skills.get("attack") or {}).get("strategic", 0)
         )
+        if mastery_delta != 0:
+            base_atk = max(100.0, base_atk + mastery_delta * MASTERY_SIM_ATK_PER_POINT)
         curr_prec = _skill_with_strat("precision", 75)
         curr_crit_ch = _skill_with_strat("criticalChance", 10)
         curr_crit_dmg = _skill_with_strat("criticalDamages", 100)
@@ -620,6 +626,7 @@ class GearOptimizer:
                 "username": uname,
                 "level": lvl,
                 "prestige": prestige_val,
+                "mastery_points": mastery_val,
                 "total_skill_points": total_skill_points,
                 "rank_bonus_pct": round(rank_bonus_pct, 1),
                 "battle_bonus_pct": round(battle_bonus_val, 1),
@@ -681,6 +688,8 @@ class GearOptimizer:
         lvl = profile["level"]
         skills = profile["skills"]
         prestige_val = profile["prestige"]
+        mastery_val = profile["mastery_points"]
+        mastery_delta = profile["mastery_delta"]
         total_skill_points = profile["total_skill_points"]
         rank_bonus_pct = profile["rank_bonus_pct"]
         rank_mult = profile["rank_mult"]
@@ -702,6 +711,8 @@ class GearOptimizer:
         base_atk = float(player_member.get("base_attack") or skills.get("attack", {}).get("value", 100)) + float(
             (skills.get("attack") or {}).get("strategic", 0)
         )
+        if mastery_delta != 0:
+            base_atk = max(100.0, base_atk + mastery_delta * MASTERY_SIM_ATK_PER_POINT)
         curr_prec = _skill_with_strat("precision", 75)
         curr_crit_ch = _skill_with_strat("criticalChance", 10)
         curr_crit_dmg = _skill_with_strat("criticalDamages", 100)
@@ -1016,6 +1027,7 @@ class GearOptimizer:
                 "username": uname,
                 "level": lvl,
                 "prestige": prestige_val,
+                "mastery_points": mastery_val,
                 "total_skill_points": total_skill_points,
                 "rank_bonus_pct": round(rank_bonus_pct, 1),
                 "battle_bonus_pct": round(battle_bonus_val, 1),

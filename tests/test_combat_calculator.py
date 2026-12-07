@@ -2,7 +2,11 @@ from unittest.mock import patch
 import pytest
 
 from combat_calculator import CombatDamageCalculator
-from combat_constants import estimate_expected_cases, extract_loot_chance_ratio
+from combat_constants import (
+    estimate_expected_cases,
+    extract_loot_chance_ratio,
+    extract_player_combat_profile,
+)
 
 
 def test_extract_loot_chance_ratio_from_api_skills():
@@ -104,3 +108,71 @@ def test_calculate_zero_target_damage_edge_case(sample_player, mock_market_cache
 
     assert len(res["strategies"]) > 0
     assert res["best_strategy"] is not None
+
+
+def test_extract_player_combat_profile_mastery_and_level_70():
+    # 1. Level 39 player -> 156 SP, 0 MP
+    p39 = extract_player_combat_profile({"username": "Low", "leveling": {"level": 39, "totalSkillPoints": 156}})
+    assert p39["total_skill_points"] == 156
+    assert p39["mastery_points"] == 0
+
+    # 2. Level 53 migrated player with stale prestigeLevel=1 -> 200 SP, 3 MP, delta=0
+    p53 = extract_player_combat_profile(
+        {
+            "username": "Luc1fer",
+            "leveling": {
+                "level": 53,
+                "totalSkillPoints": 200,
+                "prestigeLevel": 1,
+                "masteryMigratedAt": "2026-12-06T16:04:44.569Z",
+            },
+        }
+    )
+    assert p53["total_skill_points"] == 200
+    assert p53["mastery_points"] == 3
+    assert p53["mastery_delta"] == 0
+
+    # 3. Level 70 player without explicit totalSkillPoints -> capped 200 SP, 20 MP
+    p70 = extract_player_combat_profile({"username": "MaxCap", "leveling": {"level": 70}})
+    assert p70["total_skill_points"] == 200
+    assert p70["mastery_points"] == 20
+
+
+def test_calculate_mastery_override_level_70_increases_damage(sample_player, mock_market_cache):
+    lvl53_player = dict(sample_player)
+    lvl53_player["level"] = 53
+    lvl53_player["prestige"] = 1  # stale legacy prestige
+    lvl53_player["leveling"] = {
+        "level": 53,
+        "totalSkillPoints": 200,
+        "prestigeLevel": 1,
+        "masteryMigratedAt": "2026-12-06T16:04:44.569Z",
+    }
+
+    with patch("combat_calculator.load_market_cheapest_cache", return_value=mock_market_cache):
+        res_base = CombatDamageCalculator().calculate_all_strategies(
+            lvl53_player,
+            target_damage=2_000_000,
+            selected_ammo="ammo",
+            custom_food_key="steak",
+            custom_prestige=3,
+        )
+        res_lvl70 = CombatDamageCalculator().calculate_all_strategies(
+            lvl53_player,
+            target_damage=2_000_000,
+            selected_ammo="ammo",
+            custom_food_key="steak",
+            custom_prestige=20,
+        )
+
+    assert res_lvl70["player"]["mastery_points"] == 20
+    assert res_lvl70["player"]["total_skill_points"] == 200
+    base_map = {s["strategy_key"]: s for s in res_base["strategies"]}
+    lvl70_map = {s["strategy_key"]: s for s in res_lvl70["strategies"]}
+    common_keys = [
+        k for k in (set(base_map) & set(lvl70_map))
+        if not base_map[k].get("is_naked") and base_map[k]["avg_dmg_per_hit"] > 0
+    ]
+    assert len(common_keys) > 0
+    for k in common_keys:
+        assert lvl70_map[k]["avg_dmg_per_hit"] > base_map[k]["avg_dmg_per_hit"]

@@ -386,7 +386,7 @@
                             <span id="calcUserName" class="font-bold text-white text-sm sm:text-base truncate">Боєць</span>
                             <span id="calcUserLevel" class="text-[11px] px-1.5 py-0.5 rounded bg-gray-800 text-yellow-400 border border-bordercolor font-mono">Lv.0</span>
                             <span id="calcUserRank" class="text-[11px] text-gray-400 font-mono">Ранг 0</span>
-                            <span id="calcPrestigeBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono">Престиж 0</span>
+                            <span id="calcPrestigeBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono">Mastery 0</span>
                             <span id="calcModeBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-200 border border-purple-500/60 font-bold">🔮 План (На завтра)</span>
                         </div>
                         <div class="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5 flex-wrap">
@@ -518,10 +518,10 @@
                             </div>
                         </div>
 
-                        <!-- 4. Collapsible Manual Override for Rank & Prestige -->
+                        <!-- 4. Collapsible Manual Override for Rank & Mastery -->
                         <details class="bg-darkbg/60 rounded-lg border border-bordercolor/60 p-2.5">
                             <summary class="cursor-pointer text-[11px] font-semibold text-gray-400 hover:text-white flex items-center justify-between select-none">
-                                <span class="flex items-center gap-1.5"><i class="fa-solid fa-sliders text-[10px]"></i> Ручне коригування (Ранг / Престиж)</span>
+                                <span class="flex items-center gap-1.5"><i class="fa-solid fa-sliders text-[10px]"></i> Ручне коригування (Ранг / Mastery)</span>
                                 <span class="text-[10px] text-emerald-400 font-mono">✓ з гри</span>
                             </summary>
                             <div class="grid grid-cols-2 gap-3 pt-2.5 mt-2 border-t border-bordercolor/40">
@@ -537,12 +537,12 @@
                                 </div>
                                 <div>
                                     <div class="flex items-center justify-between gap-1 mb-1">
-                                        <label class="text-gray-400 text-[10px] font-bold uppercase">Престиж</label>
+                                        <label class="text-gray-400 text-[10px] font-bold uppercase">Mastery Points</label>
                                         <span id="calcPrestigeAutoLabel" class="text-[9px] text-purple-400 font-mono">✓ з гри</span>
                                     </div>
                                     <div class="relative">
-                                        <input type="number" id="calcPrestigeInput" min="0" max="100" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-purple-300 font-mono text-xs font-bold focus:outline-none focus:border-blue-400" placeholder="0" oninput="onCalcPrestigeInput(this.value)">
-                                        <span class="absolute right-2.5 top-1.5 text-gray-400 font-mono text-[10px]">SP</span>
+                                        <input type="number" id="calcPrestigeInput" min="0" max="20" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-purple-300 font-mono text-xs font-bold focus:outline-none focus:border-blue-400" placeholder="0" oninput="onCalcPrestigeInput(this.value)">
+                                        <span class="absolute right-2.5 top-1.5 text-gray-400 font-mono text-[10px]">MP</span>
                                     </div>
                                 </div>
                             </div>

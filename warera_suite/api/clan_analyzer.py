@@ -26,6 +26,11 @@ import httpx
 import config
 from clan_history_db import ClanHistoryDB
 from warera_client import WarEraClient, get_warera_client
+from combat_constants import (
+    extract_mastery_points,
+    extract_spent_mastery_points,
+    extract_total_skill_points,
+)
 
 logger = logging.getLogger("WarEraClanAnalyzer")
 
@@ -206,9 +211,14 @@ class WarEraClanAnalyzer:
         for m in valid_members:
             uid = m.get("_id")
             uname = m.get("username", "Unknown")
-            lvl = m.get("leveling", {}).get("level", 1)
-            prestige = int(m.get("leveling", {}).get("prestige") or m.get("leveling", {}).get("prestigeLevel") or m.get("prestige", 0) or 0)
+            leveling = m.get("leveling") or {}
+            lvl = int(leveling.get("level", 1) or 1)
             skills = m.get("skills", {})
+            mastery_points = extract_mastery_points(m)
+            mastery_spent, mastery_levels = extract_spent_mastery_points(skills)
+            total_skill_points = extract_total_skill_points(m)
+            legacy_prestige = int(leveling.get("prestige") or leveling.get("prestigeLevel") or m.get("prestige", 0) or 0)
+            prestige = mastery_points
             dates = m.get("dates", {})
             rankings = m.get("rankings", {})
             stats = m.get("stats", {})
@@ -231,8 +241,8 @@ class WarEraClanAnalyzer:
             war_skill_keys = ['attack', 'health', 'armor', 'criticalChance', 'criticalDamages', 'precision', 'dodge']
             eco_skill_keys = ['companies', 'production', 'management']
 
-            war_points = sum(skills.get(k, {}).get("level", 0) for k in war_skill_keys)
-            eco_points = sum(skills.get(k, {}).get("level", 0) for k in eco_skill_keys)
+            war_points = sum(int(skills.get(k, {}).get("level", 0) or 0) + int(skills.get(k, {}).get("mastery", 0) or 0) for k in war_skill_keys)
+            eco_points = sum(int(skills.get(k, {}).get("level", 0) or 0) + int(skills.get(k, {}).get("mastery", 0) or 0) for k in eco_skill_keys)
             total_spec_points = war_points + eco_points
 
             if total_spec_points > 0:
@@ -607,6 +617,11 @@ class WarEraClanAnalyzer:
                 "username": uname,
                 "level": lvl,
                 "prestige": prestige,
+                "mastery_points": mastery_points,
+                "mastery_spent": mastery_spent,
+                "mastery_levels": mastery_levels,
+                "total_skill_points": total_skill_points,
+                "legacy_prestige": legacy_prestige,
                 "avatar_url": m.get("avatarUrl", ""),
                 "military_rank": m.get("militaryRank", 0),
                 "clan_role": clan_role,

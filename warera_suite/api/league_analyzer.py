@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from market_cache import load_market_cheapest_cache
 from warera_client import get_warera_client
+from combat_constants import extract_mastery_points
 
 logger = logging.getLogger("WarEraLeagueAnalyzer")
 
@@ -258,7 +259,8 @@ class LeagueAnalyzer:
 
             skills = u_obj.get("skills") or {}
             level = int((u_obj.get("leveling") or {}).get("level") or u_obj.get("level") or 0)
-            prestige = int((u_obj.get("leveling") or {}).get("prestige") or 0)
+            mastery_points = extract_mastery_points(u_obj)
+            prestige = mastery_points
             health_curr = round(float((skills.get("health") or {}).get("currentBarValue") or 0.0), 0)
             health_max = round(float((skills.get("health") or {}).get("total") or 100.0), 0)
             hunger_curr = round(float((skills.get("hunger") or {}).get("currentBarValue") or 0.0), 1)
@@ -289,6 +291,7 @@ class LeagueAnalyzer:
                 "avatar_url": u_obj.get("avatarUrl") or "",
                 "level": level,
                 "prestige": prestige,
+                "mastery_points": mastery_points,
                 "points": round(points, 0),
                 "is_me": is_me,
                 "is_eligible": bool(r.get("isEligible", points > 0)),
