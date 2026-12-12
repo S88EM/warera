@@ -32,6 +32,7 @@ class BattleSniperWorker:
         self.alerted_user_rounds: Set[str] = set()
         self.alerted_user_contracts: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
+        self._last_pill_check_hour: Optional[str] = None
         self.cycle_count = 0
         self.total_alerts_sent = 0
         self.last_check_time: Optional[str] = None
@@ -123,6 +124,75 @@ class BattleSniperWorker:
         except Exception as e:
             logger.debug(f"Could not fetch clan potential damage: {e}")
             return None
+
+    async def _check_pill_regen_overflow(self):
+        """Hourly check at XX:55 for HP and Hunger regen overflow under active pill (no debuff)."""
+        from datetime import datetime
+        now = datetime.now()
+        if now.minute < 55:
+            return
+        hour_key = now.strftime("%Y-%m-%d_%H")
+        if self._last_pill_check_hour == hour_key:
+            return
+        self._last_pill_check_hour = hour_key
+
+        subs = self.subscribers_db.get_pill_regen_subscribers()
+        if not subs:
+            return
+
+        try:
+            from clan_analyzer import WarEraClanAnalyzer
+            analyzer = WarEraClanAnalyzer()
+            try:
+                res = await analyzer.analyze_clan()
+            finally:
+                await analyzer.close()
+        except Exception as e:
+            logger.error(f"Pill regen check failed to fetch clan data: {e}")
+            return
+
+        members = res.get("members", [])
+        by_name = {str(m.get("username", "")).strip().lower(): m for m in members if m.get("username")}
+
+        for sub in subs:
+            cid = sub["chat_id"]
+            fname = sub["fighter_username"].strip().lower()
+            m = by_name.get(fname)
+            if not m:
+                continue
+            if m.get("pill_status") != "ACTIVE" or float(m.get("debuff_pct", 0.0) or 0.0) > 0.0:
+                continue
+
+            hp_curr = float(m.get("health_curr", 0) or 0)
+            hp_max = float(m.get("health_max", 0) or 0)
+            hp_regen = round(hp_max * 0.1, 1)
+            hp_lost = round(max(0.0, hp_curr + hp_regen - hp_max), 1)
+
+            hg_curr = float(m.get("hunger_curr", 0) or 0)
+            hg_max = float(m.get("hunger_max", 0) or 0)
+            hg_regen = round(hg_max * 0.1, 1)
+            hg_lost = round(max(0.0, hg_curr + hg_regen - hg_max), 1)
+
+            if hp_lost <= 0 and hg_lost <= 0:
+                continue
+
+            parts = [f"💊 <b>Увага! За 5 хв реген під таблеткою ({m.get('username')}).</b>\n"]
+            if hp_lost > 0:
+                parts.append(
+                    f"❤️ <b>ХП:</b> <code>{hp_curr:g}/{hp_max:g}</code> (+{hp_regen:g}/год) — згорить <b>{hp_lost:g} ХП</b>"
+                )
+            if hg_lost > 0:
+                parts.append(
+                    f"🍖 <b>Голод:</b> <code>{hg_curr:g}/{hg_max:g}</code> (+{hg_regen:g}/год) — згорить <b>{hg_lost:g} голоду</b>"
+                )
+            parts.append("\n<i>Не забудь злити реген до XX:00!</i>")
+            msg = "\n".join(parts)
+
+            try:
+                await self.send_telegram_alert(cid, msg, "https://app.warera.io/battles")
+                await asyncio.sleep(0.05)
+            except Exception as e:
+                logger.error(f"Failed to send pill regen alert to {cid}: {e}")
 
     def build_contract_alert_message(self, contract: Dict[str, Any], is_focused: bool = False, focused_side: str = "all") -> str:
         reg = contract.get("region", "Невідомий регіон")
@@ -249,6 +319,9 @@ class BattleSniperWorker:
 
         self.last_check_time = time.strftime("%H:%M:%S")
         self.cycle_count += 1
+
+        # Hourly XX:55 pill regen overflow check
+        await self._check_pill_regen_overflow()
 
         try:
             battles = await self.analyzer.get_all_battles_intel(force_refresh=True)

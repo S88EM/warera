@@ -133,6 +133,12 @@ class SubscribersDB:
                 user["group_ping_format"] = "username"
             if "group_ping_events" not in user:
                 user["group_ping_events"] = {"sniper": True, "bounty": True, "auction": True}
+            if "pill_regen_alerts" not in user:
+                user["pill_regen_alerts"] = False
+            if "pill_quiet_mode" not in user:
+                user["pill_quiet_mode"] = False
+            if "fighter_username" not in user:
+                user["fighter_username"] = None
             user["last_active"] = now_str
             # PRIVACY SHIELD: Non-admins can NEVER have market_alerts = True!
             if not admin:
@@ -157,6 +163,9 @@ class SubscribersDB:
                 "group_topic_id": None,
                 "group_ping_format": "username",
                 "group_ping_events": {"sniper": True, "bounty": True, "auction": True},
+                "pill_regen_alerts": False,
+                "pill_quiet_mode": False,
+                "fighter_username": None,
                 "market_alerts": True if admin else False,
                 "damage_threshold": default_th,
                 "sniper_minutes": default_mins,
@@ -605,6 +614,48 @@ class SubscribersDB:
         # Fallback to configured admin chat IDs if none registered yet
         if not res and config.TELEGRAM_CHAT_IDS:
             return [str(cid).strip() for cid in config.TELEGRAM_CHAT_IDS]
+        return res
+
+    def set_pill_regen_alerts(self, chat_id: str, enabled: bool) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["pill_regen_alerts"] = bool(enabled)
+        self.save()
+        return bool(enabled)
+
+    def set_pill_quiet_mode(self, chat_id: str, quiet: bool) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["pill_quiet_mode"] = bool(quiet)
+        self.save()
+        return bool(quiet)
+
+    def set_fighter_username(self, chat_id: str, nickname: Optional[str]) -> Optional[str]:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        val = str(nickname).strip() if nickname else None
+        self._subscribers[cid]["fighter_username"] = val
+        self.save()
+        return val
+
+    def get_pill_regen_subscribers(self) -> List[Dict[str, Any]]:
+        """Returns authorized users who enabled pill regen alerts, are not in quiet mode, and have a bound fighter_username."""
+        self._ensure_fresh()
+        res = []
+        for cid, u in self._subscribers.items():
+            if (
+                u.get("pill_regen_alerts", False)
+                and not u.get("pill_quiet_mode", False)
+                and u.get("fighter_username")
+                and self.is_authorized(cid)
+            ):
+                res.append({"chat_id": cid, "fighter_username": u["fighter_username"]})
         return res
 
     def get_all_subscribers(self) -> Dict[str, Dict[str, Any]]:

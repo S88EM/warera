@@ -34,6 +34,9 @@ def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> d
             [
                 {"text": toggle_auction_text, "callback_data": "sniper_toggle_auctions"},
                 {"text": "🔔 Групові пінги ➡️", "callback_data": "menu_group"},
+            ],
+            [
+                {"text": "💊 Реген під таблеткою ➡️", "callback_data": "menu_pill_regen"},
             ]
         ]
     }
@@ -186,6 +189,25 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
                 {"text": b_ev, "callback_data": "group_toggle_ev_bounty"},
                 {"text": a_ev, "callback_data": "group_toggle_ev_auction"},
             ],
+            [{"text": "🔙 Головне меню", "callback_data": "menu_main"}],
+        ]
+    }
+
+
+def build_pill_regen_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
+    prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
+    enabled = prefs.get("pill_regen_alerts", False)
+    quiet = prefs.get("pill_quiet_mode", False)
+    fighter = prefs.get("fighter_username") or "не прив'язано"
+
+    en_txt = "💊 Моніторинг регену: 🟢 ВКЛ" if enabled else "💊 Моніторинг регену: 🔴 ВИКЛ"
+    q_txt = "🔕 Тихий режим (пауза): 🟡 ВКЛ" if quiet else "🔔 Тихий режим: ⚪ ВИКЛ"
+
+    return {
+        "inline_keyboard": [
+            [{"text": en_txt, "callback_data": "pill_toggle_alerts"}],
+            [{"text": q_txt, "callback_data": "pill_toggle_quiet"}],
+            [{"text": f"👤 Боєць: {fighter[:18]}", "callback_data": "pill_set_fighter"}],
             [{"text": "🔙 Головне меню", "callback_data": "menu_main"}],
         ]
     }

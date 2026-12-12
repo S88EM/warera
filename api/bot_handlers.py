@@ -17,6 +17,7 @@ from bot_keyboards import (
     build_bounties_menu_keyboard,
     build_auctions_menu_keyboard,
     build_group_menu_keyboard,
+    build_pill_regen_keyboard,
     build_contracts_keyboard,
     build_threshold_keyboard,
     build_rate_keyboard,
@@ -136,6 +137,44 @@ async def handle_callback_query(bot: Any, cb: dict):
             chat_id,
             "💬 Введіть <b>ID групового чату</b> (наприклад <code>-1001234567890</code> або <code>-1001234567890/42</code> для топіка, або <code>clear</code> щоб очистити):"
         )
+        return
+
+    elif data == "menu_pill_regen":
+        await bot.answer_callback(cb_id, "💊 Реген під таблеткою")
+        prefs = bot.subscribers_db.get_user_prefs(chat_id)
+        fighter = prefs.get("fighter_username") or "не прив'язано"
+        p_text = (
+            f"💊 <b>Моніторинг переповнення регену (ХП та голод)</b>\n\n"
+            f"Щогодини на <b>55-й хвилині (XX:55)</b> бот перевіряє ваш профіль у клані.\n"
+            f"Якщо у вас <b>активна таблетка</b> (без дебафу) і за 5 хвилин реген переповнить кап ХП або голоду — ви отримаєте особистий пуш.\n\n"
+            f"👤 Прив'язаний боєць: <b>{fighter}</b>"
+        )
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, p_text, build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "pill_toggle_alerts":
+        curr = bot.subscribers_db.get_user_prefs(chat_id).get("pill_regen_alerts", False)
+        new_val = bot.subscribers_db.set_pill_regen_alerts(chat_id, not curr)
+        await bot.answer_callback(cb_id, "Моніторинг регену увімкнено" if new_val else "Моніторинг регену вимкнено")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (ХП та голод)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "pill_toggle_quiet":
+        curr = bot.subscribers_db.get_user_prefs(chat_id).get("pill_quiet_mode", False)
+        new_val = bot.subscribers_db.set_pill_quiet_mode(chat_id, not curr)
+        await bot.answer_callback(cb_id, "Тихий режим увімкнено" if new_val else "Тихий режим вимкнено")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (ХП та голод)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "pill_set_fighter":
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = "awaiting_pill_fighter"
+        await bot.answer_callback(cb_id, "Введіть нікнейм бійця")
+        await bot.send_message(chat_id, "👤 Введіть ваш <b>точний нікнейм у грі</b> (або <code>clear</code>, щоб відв'язати):")
         return
 
     elif data == "cmd_list_auctions":
@@ -498,6 +537,17 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/status", "/стан") or clean_cmd in ("status", "стан", "статус"):
         await bot.send_message(chat_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+
+    elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_pill_fighter" and not text.startswith("/"):
+        bot._pending_input.pop(chat_id, None)
+        raw = text.strip()
+        if raw.lower() == "clear":
+            bot.subscribers_db.set_fighter_username(chat_id, None)
+            await bot.send_message(chat_id, "✅ Прив'язку бійця очищено.", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        else:
+            bot.subscribers_db.set_fighter_username(chat_id, raw)
+            await bot.send_message(chat_id, f"✅ Прив'язано бійця: <b>{raw}</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        return
 
     elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_threshold" and not text.startswith("/"):
         bot._pending_input.pop(chat_id, None)
