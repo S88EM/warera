@@ -353,7 +353,7 @@ async def handle_callback_query(bot: Any, cb: dict):
                 page = 0
         await bot.answer_callback(cb_id, "📜 Завантажую активні битви...")
         analyzer = get_shared_battle_analyzer()
-        battles = await analyzer.get_active_battles_list()
+        battles = await analyzer.get_active_battles_for_focus()
         per_page = 6
         total_pages = max(1, (len(battles) + per_page - 1) // per_page)
         page = max(0, min(page, total_pages - 1))
@@ -370,7 +370,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         bid = data.replace("cfocus_select_side_", "")
         await bot.answer_callback(cb_id, "Оберіть сторону")
         analyzer = get_shared_battle_analyzer()
-        battles = await analyzer.get_active_battles_list()
+        battles = await analyzer.get_active_battles_for_focus()
         b_info = next((b for b in battles if b.get("battleId") == bid), {})
         att_c = b_info.get("attCountry", "Атака")
         def_c = b_info.get("defCountry", "Оборона")
@@ -386,7 +386,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         if len(parts) == 2:
             bid, side = parts
             analyzer = get_shared_battle_analyzer()
-            battles = await analyzer.get_active_battles_list()
+            battles = await analyzer.get_active_battles_for_focus()
             b_info = next((b for b in battles if b.get("battleId") == bid), {})
             bname = b_info.get("regionName") or b_info.get("region") or "Битва"
             bot.subscribers_db.add_user_contract_battle(chat_id, bid, bname, side)
