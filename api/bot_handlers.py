@@ -13,8 +13,10 @@ from battle_analyzer import get_shared_battle_analyzer
 from bot_keyboards import (
     build_main_keyboard,
     build_sniper_menu_keyboard,
+    build_sniper_minutes_keyboard,
     build_bounties_menu_keyboard,
     build_auctions_menu_keyboard,
+    build_group_menu_keyboard,
     build_contracts_keyboard,
     build_threshold_keyboard,
     build_rate_keyboard,
@@ -82,6 +84,58 @@ async def handle_callback_query(bot: Any, cb: dict):
         await bot.answer_callback(cb_id, "📜 Розділ: Контракти")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "menu_group":
+        await bot.answer_callback(cb_id, "🔔 Групові пінги")
+        gs = bot.subscribers_db.get_user_group_settings(chat_id)
+        g_chat = gs.get("group_chat_id") or "не задано"
+        g_topic = f" (топік {gs['topic_id']})" if gs.get("topic_id") is not None else ""
+        g_text = (
+            f"🔔 <b>Налаштування групових пінгів</b>\n\n"
+            f"Статус: <b>{'🟢 Увімкнено' if gs['enabled'] else '🔴 Вимкнено'}</b>\n"
+            f"Чат: <code>{g_chat}{g_topic}</code>\n"
+            f"Формат пінгу: <b>{gs['ping_format']}</b>\n\n"
+            f"<i>Сповіщення в групу надходять лише для увімкнених подій та з урахуванням ваших персональних лімітів.</i>"
+        )
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, g_text, build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "group_toggle_enabled":
+        gs = bot.subscribers_db.get_user_group_settings(chat_id)
+        new_val = bot.subscribers_db.set_user_group_ping_enabled(chat_id, not gs["enabled"])
+        await bot.answer_callback(cb_id, "Групові пінги увімкнено" if new_val else "Групові пінги вимкнено")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "group_toggle_format":
+        gs = bot.subscribers_db.get_user_group_settings(chat_id)
+        new_fmt = "user_id" if gs["ping_format"] == "username" else "username"
+        bot.subscribers_db.set_user_group_ping_format(chat_id, new_fmt)
+        await bot.answer_callback(cb_id, f"Формат: {new_fmt}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data.startswith("group_toggle_ev_"):
+        ev = data.replace("group_toggle_ev_", "")
+        new_val = bot.subscribers_db.toggle_user_group_event(chat_id, ev)
+        await bot.answer_callback(cb_id, f"{ev}: {'ВКЛ' if new_val else 'ВИКЛ'}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "group_set_chat":
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = "awaiting_group_chat"
+        await bot.answer_callback(cb_id, "Введіть ID групи")
+        await bot.send_message(
+            chat_id,
+            "💬 Введіть <b>ID групового чату</b> (наприклад <code>-1001234567890</code> або <code>-1001234567890/42</code> для топіка, або <code>clear</code> щоб очистити):"
+        )
         return
 
     elif data == "cmd_list_auctions":
@@ -241,10 +295,8 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
 
     elif data == "bounty_unfocus":
-        focused = bot.subscribers_db.get_user_focused_battle(chat_id)
-        prev_name = focused.get("battle_name") if focused else "битви"
         bot.subscribers_db.clear_user_focused_battle(chat_id)
-        await bot.answer_callback(cb_id, "🎯 Фокус битви знято")
+        await bot.answer_callback(cb_id, "🎯 Всі фокуси баунті знято")
         if msg_id:
             await bot.edit_message(
                 chat_id,
@@ -252,12 +304,123 @@ async def handle_callback_query(bot: Any, cb: dict):
                 build_bounties_menu_text(bot.subscribers_db, chat_id),
                 build_bounties_menu_keyboard(bot.subscribers_db, chat_id)
             )
-        else:
-            await bot.send_message(
+        return
+
+    elif data.startswith("bounty_unfocus_one_"):
+        bid = data.replace("bounty_unfocus_one_", "")
+        bot.subscribers_db.remove_user_focused_battle(chat_id, bid)
+        await bot.answer_callback(cb_id, "❌ Битву прибрано зі списку")
+        if msg_id:
+            await bot.edit_message(
                 chat_id,
-                f"🎯 <b>Фокус знято!</b> Відстеження битви {prev_name} припинено. Відновлено стандартні налаштування сповіщень.",
+                msg_id,
+                build_bounties_menu_text(bot.subscribers_db, chat_id),
                 build_bounties_menu_keyboard(bot.subscribers_db, chat_id)
             )
+        return
+
+    elif data == "contract_unfocus":
+        bot.subscribers_db.clear_user_contract_battles(chat_id)
+        await bot.answer_callback(cb_id, "🗑 Всі контракти-фокуси знято")
+        if msg_id:
+            await bot.edit_message(
+                chat_id,
+                msg_id,
+                build_auctions_menu_text(bot.subscribers_db, chat_id),
+                build_auctions_menu_keyboard(bot.subscribers_db, chat_id)
+            )
+        return
+
+    elif data.startswith("contract_unfocus_one_"):
+        bid = data.replace("contract_unfocus_one_", "")
+        bot.subscribers_db.remove_user_contract_battle(chat_id, bid)
+        await bot.answer_callback(cb_id, "❌ Битву прибрано з контрактів")
+        if msg_id:
+            await bot.edit_message(
+                chat_id,
+                msg_id,
+                build_auctions_menu_text(bot.subscribers_db, chat_id),
+                build_auctions_menu_keyboard(bot.subscribers_db, chat_id)
+            )
+        return
+
+    elif data == "menu_contract_focus_select" or data.startswith("cfocus_page_"):
+        page = 0
+        if data.startswith("cfocus_page_"):
+            try:
+                page = int(data.replace("cfocus_page_", ""))
+            except ValueError:
+                page = 0
+        await bot.answer_callback(cb_id, "📜 Завантажую активні битви...")
+        analyzer = get_shared_battle_analyzer()
+        battles = await analyzer.get_all_battles_intel()
+        per_page = 6
+        total_pages = max(1, (len(battles) + per_page - 1) // per_page)
+        page = max(0, min(page, total_pages - 1))
+        page_items = battles[page * per_page : (page + 1) * per_page]
+        c_bids = {b["battle_id"] for b in bot.subscribers_db.get_user_contract_battles(chat_id)}
+        kb = build_focus_select_keyboard(page_items, page, total_pages, c_bids, prefix="cfocus", back_cb="menu_auctions")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "📜 <b>Оберіть битву для моніторингу контрактів:</b>", kb)
+        return
+
+    elif data.startswith("cfocus_select_side_"):
+        bid = data.replace("cfocus_select_side_", "")
+        await bot.answer_callback(cb_id, "Оберіть сторону")
+        analyzer = get_shared_battle_analyzer()
+        battles = await analyzer.get_all_battles_intel()
+        b_info = next((b for b in battles if b.get("battleId") == bid), {})
+        att_c = b_info.get("attackerCountry", "Атака")
+        def_c = b_info.get("defenderCountry", "Оборона")
+        att_f = b_info.get("attackerFlag", "🔴")
+        def_f = b_info.get("defenderFlag", "🛡")
+        kb = build_focus_side_keyboard(bid, att_c, def_c, att_f, def_f, prefix="cfocus", select_cb="menu_contract_focus_select", back_cb="menu_auctions")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, f"📜 <b>Оберіть сторону для контрактів</b> ({b_info.get('regionName', 'Битва')}):", kb)
+        return
+
+    elif data.startswith("cfocus_set_"):
+        parts = data.replace("cfocus_set_", "").rsplit("_", 1)
+        if len(parts) == 2:
+            bid, side = parts
+            analyzer = get_shared_battle_analyzer()
+            battles = await analyzer.get_all_battles_intel()
+            b_info = next((b for b in battles if b.get("battleId") == bid), {})
+            bname = b_info.get("regionName") or b_info.get("region") or "Битва"
+            bot.subscribers_db.add_user_contract_battle(chat_id, bid, bname, side)
+            await bot.answer_callback(cb_id, f"✅ Додано: {bname} ({side})")
+            if msg_id:
+                await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "sniper_menu_minutes":
+        curr_mins = bot.subscribers_db.get_user_sniper_minutes(chat_id)
+        m_text = (
+            f"⏱ <b>Налаштування часу до кінця битви</b>\n\n"
+            f"Поточний поріг: <b>≤ {curr_mins} хв</b>\n\n"
+            f"Бот надсилатиме сповіщення про фіолетовий дроп, коли до кінця битви залишиться не більше обраної кількості хвилин."
+        )
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, m_text, build_sniper_minutes_keyboard())
+        return
+
+    elif data == "sniper_set_mins_custom":
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = "awaiting_sniper_minutes"
+        await bot.answer_callback(cb_id, "Введіть кількість хвилин")
+        await bot.send_message(chat_id, "⏱ Введіть ціле позитивне число хвилин до кінця битви (наприклад, <code>5</code>):")
+        return
+
+    elif data.startswith("sniper_set_mins_"):
+        try:
+            new_mins = max(1, int(data.replace("sniper_set_mins_", "")))
+            bot.subscribers_db.set_user_sniper_minutes(chat_id, new_mins)
+            await bot.answer_callback(cb_id, f"⏱ Час до кінця: ≤ {new_mins} хв")
+            if msg_id:
+                await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+        except ValueError:
+            await bot.answer_callback(cb_id, "❌ Некоректне значення")
         return
 
     elif data == "sniper_menu_threshold":
@@ -325,6 +488,34 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/status", "/стан") or clean_cmd in ("status", "стан", "статус"):
         await bot.send_message(chat_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+
+    elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_minutes" and not text.startswith("/"):
+        bot._pending_input.pop(chat_id, None)
+        try:
+            mins = int(text.strip())
+            if mins < 1:
+                raise ValueError("Must be >= 1")
+            bot.subscribers_db.set_user_sniper_minutes(chat_id, mins)
+            await bot.send_message(chat_id, f"✅ Час до кінця битви для фіол-дропу встановлено: <b>≤ {mins} хв</b>", build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+        except ValueError:
+            await bot.send_message(chat_id, "❌ Введіть коректне позитивне ціле число хвилин (наприклад: <code>5</code>).")
+        return
+
+    elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_group_chat" and not text.startswith("/"):
+        bot._pending_input.pop(chat_id, None)
+        raw = text.strip()
+        if raw.lower() == "clear":
+            bot.subscribers_db.set_user_group_chat(chat_id, None, None)
+            await bot.send_message(chat_id, "✅ Груповий чат очищено.", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        else:
+            parts = raw.split("/", 1)
+            g_id = parts[0].strip()
+            t_id = None
+            if len(parts) == 2 and parts[1].strip().isdigit():
+                t_id = int(parts[1].strip())
+            bot.subscribers_db.set_user_group_chat(chat_id, g_id, t_id)
+            await bot.send_message(chat_id, f"✅ Груповий чат збережено: <code>{raw}</code>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+        return
 
     elif first_word in ("/battles", "/битви", "/purple", "/фіол") or clean_cmd in ("battles", "битви", "purple", "фіол"):
         await bot.send_message(chat_id, "🔍 <i>Аналізую битви та шукаю фіолетовий дроп...</i>")

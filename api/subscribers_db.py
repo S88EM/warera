@@ -92,6 +92,7 @@ class SubscribersDB:
         now_str = datetime.now(timezone.utc).isoformat()
         admin = self.is_admin(cid)
         default_th = int(getattr(config, "SNIPER_MAX_DAMAGE", 75000))
+        default_mins = int(getattr(config, "SNIPER_WINDOW_MINUTES", 20))
 
         if cid in self._subscribers:
             user = self._subscribers[cid]
@@ -101,6 +102,8 @@ class SubscribersDB:
                 user["first_name"] = first_name
             if "damage_threshold" not in user:
                 user["damage_threshold"] = default_th
+            if "sniper_minutes" not in user:
+                user["sniper_minutes"] = default_mins
             if "contract_alerts" not in user:
                 user["contract_alerts"] = False
             if "min_bounty_rate" not in user:
@@ -109,12 +112,27 @@ class SubscribersDB:
                 user["auction_alerts"] = False
             if "min_contract_budget" not in user:
                 user["min_contract_budget"] = 0.0
-            if "focused_battle_id" not in user:
-                user["focused_battle_id"] = None
-            if "focused_battle_name" not in user:
-                user["focused_battle_name"] = None
-            if "focused_battle_side" not in user:
-                user["focused_battle_side"] = "all"
+            if "focused_battles" not in user:
+                fb = []
+                if user.get("focused_battle_id"):
+                    fb.append({
+                        "battle_id": str(user["focused_battle_id"]).strip(),
+                        "battle_name": str(user.get("focused_battle_name") or "Битва").strip(),
+                        "side": user.get("focused_battle_side") if user.get("focused_battle_side") in ("attacker", "defender") else "all",
+                    })
+                user["focused_battles"] = fb
+            if "contract_focused_battles" not in user:
+                user["contract_focused_battles"] = []
+            if "group_ping_enabled" not in user:
+                user["group_ping_enabled"] = False
+            if "group_chat_id" not in user:
+                user["group_chat_id"] = None
+            if "group_topic_id" not in user:
+                user["group_topic_id"] = None
+            if "group_ping_format" not in user:
+                user["group_ping_format"] = "username"
+            if "group_ping_events" not in user:
+                user["group_ping_events"] = {"sniper": True, "bounty": True, "auction": True}
             user["last_active"] = now_str
             # PRIVACY SHIELD: Non-admins can NEVER have market_alerts = True!
             if not admin:
@@ -132,8 +150,16 @@ class SubscribersDB:
                 "focused_battle_id": None,
                 "focused_battle_name": None,
                 "focused_battle_side": "all",
+                "focused_battles": [],
+                "contract_focused_battles": [],
+                "group_ping_enabled": False,
+                "group_chat_id": None,
+                "group_topic_id": None,
+                "group_ping_format": "username",
+                "group_ping_events": {"sniper": True, "bounty": True, "auction": True},
                 "market_alerts": True if admin else False,
                 "damage_threshold": default_th,
+                "sniper_minutes": default_mins,
                 "joined_at": now_str,
                 "last_active": now_str
             }
@@ -156,10 +182,104 @@ class SubscribersDB:
         cid = str(chat_id).strip()
         if cid not in self._subscribers:
             self.register_user(cid)
-        th = int(threshold)
+        th = max(1, int(threshold))
         self._subscribers[cid]["damage_threshold"] = th
         self.save()
         return th
+
+    def get_user_sniper_minutes(self, chat_id: str) -> int:
+        """Returns the individual time-to-end threshold (in minutes) for purple drop alerts."""
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        user = self.get_user_prefs(cid)
+        default_mins = int(getattr(config, "SNIPER_WINDOW_MINUTES", 20))
+        try:
+            val = int(user.get("sniper_minutes") or default_mins)
+            return max(1, val)
+        except (ValueError, TypeError):
+            return default_mins
+
+    def set_user_sniper_minutes(self, chat_id: str, minutes: int) -> int:
+        """Sets the individual time-to-end threshold (in minutes) for purple drop alerts."""
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        mins = max(1, int(minutes))
+        self._subscribers[cid]["sniper_minutes"] = mins
+        self.save()
+        return mins
+
+    def get_user_group_settings(self, chat_id: str) -> Dict[str, Any]:
+        """Returns group ping settings for this user."""
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        user = self.get_user_prefs(cid)
+        events = user.get("group_ping_events")
+        if not isinstance(events, dict):
+            events = {"sniper": True, "bounty": True, "auction": True}
+        return {
+            "enabled": bool(user.get("group_ping_enabled", False)),
+            "group_chat_id": user.get("group_chat_id"),
+            "topic_id": user.get("group_topic_id"),
+            "ping_format": user.get("group_ping_format") if user.get("group_ping_format") in ("username", "user_id") else "username",
+            "events": {
+                "sniper": bool(events.get("sniper", True)),
+                "bounty": bool(events.get("bounty", True)),
+                "auction": bool(events.get("auction", True)),
+            },
+        }
+
+    def set_user_group_ping_enabled(self, chat_id: str, enabled: bool) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["group_ping_enabled"] = bool(enabled)
+        self.save()
+        return bool(enabled)
+
+    def set_user_group_chat(self, chat_id: str, group_chat_id: Optional[str], topic_id: Optional[int] = None) -> Dict[str, Any]:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["group_chat_id"] = str(group_chat_id).strip() if group_chat_id else None
+        self._subscribers[cid]["group_topic_id"] = int(topic_id) if topic_id is not None else None
+        self.save()
+        return self.get_user_group_settings(cid)
+
+    def set_user_group_ping_format(self, chat_id: str, fmt: str) -> str:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        valid_fmt = fmt if fmt in ("username", "user_id") else "username"
+        self._subscribers[cid]["group_ping_format"] = valid_fmt
+        self.save()
+        return valid_fmt
+
+    def toggle_user_group_event(self, chat_id: str, event_type: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        events = self._subscribers[cid].setdefault("group_ping_events", {"sniper": True, "bounty": True, "auction": True})
+        new_val = not bool(events.get(event_type, True))
+        events[event_type] = new_val
+        self.save()
+        return new_val
+
+    def format_user_ping(self, chat_id: str) -> str:
+        """Formats a Telegram HTML mention/ping for the user."""
+        cid = str(chat_id).strip()
+        user = self.get_user_prefs(cid)
+        fmt = user.get("group_ping_format", "username")
+        uname = user.get("username")
+        fname = user.get("first_name") or "Боєць"
+        if fmt == "username" and uname and uname != "Unknown":
+            return f"@{uname.lstrip('@')}"
+        return f'<a href="tg://user?id={cid}">{fname}</a>'
 
     def get_user_min_bounty_rate(self, chat_id: str) -> float:
         """Returns the individual minimum bounty rate per 1k damage for this user (default 0.0 = all)."""
@@ -203,25 +323,25 @@ class SubscribersDB:
         self.save()
         return b
 
-    def get_user_focused_battle(self, chat_id: str) -> Optional[Dict[str, str]]:
-        """Returns the focused battle dict {'battle_id': ..., 'battle_name': ..., 'side': ...} for this user, or None."""
+    def _get_battle_list(self, chat_id: str, field: str) -> List[Dict[str, str]]:
         self._ensure_fresh()
         cid = str(chat_id).strip()
         user = self.get_user_prefs(cid)
-        bid = user.get("focused_battle_id")
-        if bid:
-            side = user.get("focused_battle_side") or "all"
-            if side not in ("attacker", "defender", "all"):
-                side = "all"
-            return {
-                "battle_id": str(bid).strip(),
-                "battle_name": str(user.get("focused_battle_name") or "Битва").strip(),
-                "side": side
-            }
-        return None
+        raw = user.get(field)
+        if not isinstance(raw, list):
+            raw = []
+        res = []
+        for item in raw:
+            if isinstance(item, dict) and item.get("battle_id"):
+                side = item.get("side") or "all"
+                res.append({
+                    "battle_id": str(item["battle_id"]).strip(),
+                    "battle_name": str(item.get("battle_name") or "Битва").strip(),
+                    "side": side if side in ("attacker", "defender") else "all",
+                })
+        return res
 
-    def set_user_focused_battle(self, chat_id: str, battle_id: str, battle_name: Optional[str] = None, side: str = "all") -> Dict[str, str]:
-        """Sets the focused battle ID, name and side ('all', 'attacker', 'defender') for this specific user."""
+    def _add_battle_to_list(self, chat_id: str, field: str, battle_id: str, battle_name: Optional[str] = None, side: str = "all") -> List[Dict[str, str]]:
         self._ensure_fresh()
         cid = str(chat_id).strip()
         if cid not in self._subscribers:
@@ -229,48 +349,131 @@ class SubscribersDB:
         bid = str(battle_id).strip()
         bname = str(battle_name).strip() if battle_name else "Битва"
         valid_side = side if side in ("attacker", "defender") else "all"
-        self._subscribers[cid]["focused_battle_id"] = bid
-        self._subscribers[cid]["focused_battle_name"] = bname
-        self._subscribers[cid]["focused_battle_side"] = valid_side
+        items = self._get_battle_list(cid, field)
+        updated = False
+        for item in items:
+            if item["battle_id"] == bid:
+                item["battle_name"] = bname
+                item["side"] = valid_side
+                updated = True
+                break
+        if not updated:
+            items.append({"battle_id": bid, "battle_name": bname, "side": valid_side})
+        self._subscribers[cid][field] = items
         self.save()
-        return {"battle_id": bid, "battle_name": bname, "side": valid_side}
+        return items
 
-    def set_user_focused_side(self, chat_id: str, side: str) -> Optional[str]:
-        """Updates just the focused side ('all', 'attacker', 'defender') for the currently focused battle."""
+    def _remove_battle_from_list(self, chat_id: str, field: str, battle_id: str) -> bool:
         self._ensure_fresh()
         cid = str(chat_id).strip()
-        if cid in self._subscribers and self._subscribers[cid].get("focused_battle_id"):
-            valid_side = side if side in ("attacker", "defender") else "all"
-            self._subscribers[cid]["focused_battle_side"] = valid_side
+        if cid not in self._subscribers:
+            return False
+        bid = str(battle_id).strip()
+        items = self._get_battle_list(cid, field)
+        new_items = [i for i in items if i["battle_id"] != bid]
+        if len(new_items) == len(items):
+            return False
+        self._subscribers[cid][field] = new_items
+        self.save()
+        return True
+
+    def _clear_battle_list(self, chat_id: str, field: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid in self._subscribers:
+            self._subscribers[cid][field] = []
             self.save()
-            return valid_side
+            return True
+        return False
+
+    def get_user_focused_battles(self, chat_id: str) -> List[Dict[str, str]]:
+        """Returns list of focused battle dicts [{'battle_id', 'battle_name', 'side'}, ...] for this user."""
+        return self._get_battle_list(chat_id, "focused_battles")
+
+    def add_user_focused_battle(self, chat_id: str, battle_id: str, battle_name: Optional[str] = None, side: str = "all") -> List[Dict[str, str]]:
+        """Adds or updates a battle in the user's multi-battle bounty focus list."""
+        return self._add_battle_to_list(chat_id, "focused_battles", battle_id, battle_name, side)
+
+    def remove_user_focused_battle(self, chat_id: str, battle_id: str) -> bool:
+        """Removes a specific battle from the user's bounty focus list."""
+        return self._remove_battle_from_list(chat_id, "focused_battles", battle_id)
+
+    def get_user_focused_battle(self, chat_id: str) -> Optional[Dict[str, str]]:
+        """Legacy helper: returns the first focused battle dict or None."""
+        items = self.get_user_focused_battles(chat_id)
+        return items[0] if items else None
+
+    def set_user_focused_battle(self, chat_id: str, battle_id: str, battle_name: Optional[str] = None, side: str = "all") -> Dict[str, str]:
+        """Adds/updates a focused battle in the multi-battle list and returns it."""
+        items = self.add_user_focused_battle(chat_id, battle_id, battle_name, side)
+        bid = str(battle_id).strip()
+        for item in items:
+            if item["battle_id"] == bid:
+                return item
+        return items[-1]
+
+    def set_user_focused_side(self, chat_id: str, side: str, battle_id: Optional[str] = None) -> Optional[str]:
+        """Updates the focused side for a specific battle (or the first focused battle)."""
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        items = self.get_user_focused_battles(cid)
+        if not items:
+            return None
+        valid_side = side if side in ("attacker", "defender") else "all"
+        target_bid = str(battle_id).strip() if battle_id else items[0]["battle_id"]
+        for item in items:
+            if item["battle_id"] == target_bid:
+                item["side"] = valid_side
+                self._subscribers[cid]["focused_battles"] = items
+                self.save()
+                return valid_side
         return None
 
     def clear_user_focused_battle(self, chat_id: str) -> bool:
-        """Clears the focused battle for this specific user."""
-        self._ensure_fresh()
+        """Clears all focused battles for this specific user."""
         cid = str(chat_id).strip()
         if cid in self._subscribers:
             self._subscribers[cid]["focused_battle_id"] = None
             self._subscribers[cid]["focused_battle_name"] = None
             self._subscribers[cid]["focused_battle_side"] = "all"
-            self.save()
-            return True
-        return False
+        return self._clear_battle_list(chat_id, "focused_battles")
 
-    def get_users_with_focused_battles(self) -> Dict[str, Dict[str, str]]:
-        """Returns {chat_id: {'battle_id': ..., 'battle_name': ..., 'side': ...}} for all authorized users who have a focused battle."""
+    def get_users_with_focused_battles(self) -> Dict[str, List[Dict[str, str]]]:
+        """Returns {chat_id: [{'battle_id', 'battle_name', 'side'}, ...]} for all authorized users with focused battles."""
         self._ensure_fresh()
-        res = {}
-        for cid, u in self._subscribers.items():
-            bid = u.get("focused_battle_id")
-            if bid and self.is_authorized(cid):
-                side = u.get("focused_battle_side") or "all"
-                res[cid] = {
-                    "battle_id": str(bid).strip(),
-                    "battle_name": str(u.get("focused_battle_name") or "Битва").strip(),
-                    "side": side if side in ("attacker", "defender") else "all"
-                }
+        res: Dict[str, List[Dict[str, str]]] = {}
+        for cid in list(self._subscribers.keys()):
+            if self.is_authorized(cid):
+                items = self.get_user_focused_battles(cid)
+                if items:
+                    res[cid] = items
+        return res
+
+    def get_user_contract_battles(self, chat_id: str) -> List[Dict[str, str]]:
+        """Returns list of focused contract battle dicts for this user."""
+        return self._get_battle_list(chat_id, "contract_focused_battles")
+
+    def add_user_contract_battle(self, chat_id: str, battle_id: str, battle_name: Optional[str] = None, side: str = "all") -> List[Dict[str, str]]:
+        """Adds or updates a battle in the user's contract monitoring list."""
+        return self._add_battle_to_list(chat_id, "contract_focused_battles", battle_id, battle_name, side)
+
+    def remove_user_contract_battle(self, chat_id: str, battle_id: str) -> bool:
+        """Removes a specific battle from the user's contract monitoring list."""
+        return self._remove_battle_from_list(chat_id, "contract_focused_battles", battle_id)
+
+    def clear_user_contract_battles(self, chat_id: str) -> bool:
+        """Clears all contract-focused battles for this user."""
+        return self._clear_battle_list(chat_id, "contract_focused_battles")
+
+    def get_users_with_contract_battles(self) -> Dict[str, List[Dict[str, str]]]:
+        """Returns {chat_id: [{'battle_id', 'battle_name', 'side'}, ...]} for all authorized users with contract battles."""
+        self._ensure_fresh()
+        res: Dict[str, List[Dict[str, str]]] = {}
+        for cid in list(self._subscribers.keys()):
+            if self.is_authorized(cid):
+                items = self.get_user_contract_battles(cid)
+                if items:
+                    res[cid] = items
         return res
 
     def is_authorized(self, chat_id: str) -> bool:
@@ -370,7 +573,7 @@ class SubscribersDB:
         self._ensure_fresh()
         res = []
         for cid, u in self._subscribers.items():
-            if (u.get("contract_alerts", False) or u.get("focused_battle_id")) and self.is_authorized(cid):
+            if (u.get("contract_alerts", False) or self.get_user_focused_battles(cid)) and self.is_authorized(cid):
                 res.append(cid)
         return res
 
@@ -381,7 +584,7 @@ class SubscribersDB:
         self._ensure_fresh()
         res = []
         for cid, u in self._subscribers.items():
-            if u.get("auction_alerts", False) and self.is_authorized(cid):
+            if (u.get("auction_alerts", False) or self.get_user_contract_battles(cid)) and self.is_authorized(cid):
                 res.append(cid)
         return res
 

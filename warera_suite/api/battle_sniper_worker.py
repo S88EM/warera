@@ -52,7 +52,7 @@ class BattleSniperWorker:
             return "—"
         return f"{val:,}".replace(",", " ")
 
-    async def send_telegram_alert(self, chat_id: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗", reply_markup: Optional[Dict[str, Any]] = None):
+    async def send_telegram_alert(self, chat_id: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗", reply_markup: Optional[Dict[str, Any]] = None, message_thread_id: Optional[int] = None):
         token = config.TELEGRAM_SNIPER_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN
         if not token:
             return
@@ -73,6 +73,8 @@ class BattleSniperWorker:
             "disable_web_page_preview": False,
             "reply_markup": reply_markup
         }
+        if message_thread_id is not None:
+            payload["message_thread_id"] = message_thread_id
         try:
             r = await client.post(url, json=payload)
             if r.status_code == 200:
@@ -81,6 +83,46 @@ class BattleSniperWorker:
                 logger.error(f"Failed to send sniper alert to {chat_id}: {r.text}")
         except Exception as e:
             logger.error(f"Error sending sniper alert to {chat_id}: {e}")
+
+    async def _maybe_send_group_ping(self, cid: str, event_type: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗"):
+        """Sends a duplicate alert with user ping to the configured group chat/topic if enabled."""
+        try:
+            gs = self.subscribers_db.get_user_group_settings(cid)
+            if not gs.get("enabled") or not gs.get("group_chat_id"):
+                return
+            if not gs.get("events", {}).get(event_type, True):
+                return
+            ping = self.subscribers_db.format_user_ping(cid)
+            group_text = f"🔔 {ping}\n\n{text}"
+            await self.send_telegram_alert(
+                gs["group_chat_id"],
+                group_text,
+                battle_url,
+                btn_text=btn_text,
+                message_thread_id=gs.get("topic_id"),
+            )
+        except Exception as e:
+            logger.error(f"Failed to send group ping for {cid}: {e}")
+
+    async def _get_clan_potential_damage(self) -> Optional[int]:
+        """Fetches current possible clan damage from clan_analyzer (with cache fallback)."""
+        try:
+            from clan_analyzer import WarEraClanAnalyzer, _CLAN_CACHE, _CLAN_CACHE_TIME
+            cached = _CLAN_CACHE.get("default")
+            cached_t = _CLAN_CACHE_TIME.get("default", 0)
+            if cached and (time.time() - cached_t) < 300:
+                val = cached.get("summary", {}).get("clan_pill_available_salvo")
+                return int(val) if val is not None else None
+            analyzer = WarEraClanAnalyzer()
+            try:
+                res = await analyzer.analyze_clan()
+                val = res.get("summary", {}).get("clan_pill_available_salvo")
+                return int(val) if val is not None else None
+            finally:
+                await analyzer.close()
+        except Exception as e:
+            logger.debug(f"Could not fetch clan potential damage: {e}")
+            return None
 
     def build_contract_alert_message(self, contract: Dict[str, Any], is_focused: bool = False, focused_side: str = "all") -> str:
         reg = contract.get("region", "Невідомий регіон")
@@ -115,7 +157,7 @@ class BattleSniperWorker:
                 lines.append("🎯 <i>Ви відстежуєте цю битву (будь-яке баунті). Інші битви приховані.</i>")
         return "\n".join(lines)
 
-    def build_auction_alert_message(self, auction: Dict[str, Any]) -> str:
+    def build_auction_alert_message(self, auction: Dict[str, Any], clan_potential_dmg: Optional[int] = None) -> str:
         reg = auction.get("region", "Невідомий регіон")
         btype = "Війна" if auction.get("type") == "war" else "Повстання"
         side_badge = "🔴 АТАКА" if auction.get("side") == "attacker" else "🛡 ОБОРОНА"
@@ -128,6 +170,12 @@ class BattleSniperWorker:
         secs_left = max(0, int(auction.get("timeRemainingSec", 0) % 60))
         time_left_str = f"~{mins_left} хв {secs_left} с" if mins_left > 0 else f"{secs_left} с"
 
+        clan_dmg_str = (
+            f"<code>~{self.format_dmg(clan_potential_dmg)} dmg</code>"
+            if clan_potential_dmg is not None
+            else "<i>тимчасово недоступно</i>"
+        )
+
         lines = [
             f"📜 <b>Новий аукціон контракту для підрозділів! ⏱</b>",
             "",
@@ -135,6 +183,7 @@ class BattleSniperWorker:
             f"🏳️ <b>Сторона:</b> <b>{side_badge}</b> ({country})",
             f"💰 <b>Бюджет:</b> <code>{budget:,.2f} монет</code>".replace(",", " "),
             f"🎯 <b>Вимога урону:</b> <code>{self.format_dmg(min_dmg)} dmg</code>",
+            f"🛡 <b>Можливий урон клану зараз:</b> {clan_dmg_str}",
             f"💵 <b>Ставка:</b> <code>{rate} монет / 1k dmg</code>",
             f"⏱ <b>До кінця прийому ставок:</b> <b>{time_left_str}</b>",
         ]
@@ -207,47 +256,50 @@ class BattleSniperWorker:
             logger.error(f"Error fetching battles intel: {e}")
             return
 
-        # 0. Check focused battles for completion / ending
+        # 0. Check focused battles (bounty & contracts) for completion / ending immediately
+        active_battle_ids = {
+            b.get("battleId")
+            for b in battles
+            if b.get("battleId") and b.get("timing", {}).get("status") != "finished"
+        }
+
+        async def _cleanup_finished_list(users_map: Dict[str, List[Dict[str, str]]], remove_fn, label: str, menu_cb: str):
+            for cid, items in list(users_map.items()):
+                for f_info in items:
+                    b_id = f_info.get("battle_id")
+                    b_name = f_info.get("battle_name") or "Битва"
+                    if b_id and b_id not in active_battle_ids:
+                        logger.info(f"🏁 Battle {b_id} ({b_name}) finished! Auto-clearing {label} focus for user {cid}")
+                        remove_fn(cid, b_id)
+                        reset_text = (
+                            f"🏁 <b>Битва завершилась!</b>\n\n"
+                            f"Битва <b>{b_name}</b> підійшла до кінця.\n"
+                            f"🎯 <b>Фокус ({label}) автоматично знято.</b>"
+                        )
+                        try:
+                            await self.send_telegram_alert(
+                                cid,
+                                reset_text,
+                                "https://app.warera.io/battles",
+                                btn_text="⚔️ Список активних битв ↗",
+                                reply_markup={
+                                    "inline_keyboard": [
+                                        [{"text": f"📋 Меню {label}", "callback_data": menu_cb}],
+                                        [{"text": "⚔️ Список активних битв ↗", "url": "https://app.warera.io/battles"}]
+                                    ]
+                                }
+                            )
+                            await asyncio.sleep(0.05)
+                        except Exception as e:
+                            logger.error(f"Failed to notify {cid} about finished {label} battle: {e}")
+
         users_with_focus = self.subscribers_db.get_users_with_focused_battles()
         if users_with_focus:
-            try:
-                raw_battles = await self.analyzer.fetch_active_battles()
-                if raw_battles:
-                    active_ids = {
-                        b.get('_id') for b in raw_battles
-                        if b.get('isActive', True) is True and not b.get('endedAt') and b.get('_id')
-                    }
-                    for cid, f_info in list(users_with_focus.items()):
-                        b_id = f_info.get("battle_id")
-                        b_name = f_info.get("battle_name") or "Битва"
-                        if b_id and b_id not in active_ids:
-                            logger.info(f"🏁 Battle {b_id} ({b_name}) has finished! Auto-clearing focus for user {cid}")
-                            self.subscribers_db.clear_user_focused_battle(cid)
-                            reset_text = (
-                                f"🏁 <b>Битва завершилась!</b>\n\n"
-                                f"Битва <b>{b_name}</b> підійшла до кінця.\n"
-                                f"🎯 <b>Фокус відстеження баунті автоматично знято.</b>\n\n"
-                                f"<i>Тепер активні ваші звичайні налаштування сповіщень. "
-                                f"Ви можете обрати нову битву для фокусу в меню /bounties.</i>"
-                            )
-                            try:
-                                await self.send_telegram_alert(
-                                    cid,
-                                    reset_text,
-                                    "https://app.warera.io/battles",
-                                    btn_text="⚔️ Список активних битв ↗",
-                                    reply_markup={
-                                        "inline_keyboard": [
-                                            [{"text": "💰 Меню Баунті", "callback_data": "menu_bounties"}],
-                                            [{"text": "⚔️ Список активних битв ↗", "url": "https://app.warera.io/battles"}]
-                                        ]
-                                    }
-                                )
-                                await asyncio.sleep(0.05)
-                            except Exception as e:
-                                logger.error(f"Failed to notify {cid} about finished focused battle: {e}")
-            except Exception as e:
-                logger.error(f"Error checking focused battles completion: {e}")
+            await _cleanup_finished_list(users_with_focus, self.subscribers_db.remove_user_focused_battle, "Баунті", "menu_bounties")
+
+        users_with_contracts = self.subscribers_db.get_users_with_contract_battles()
+        if users_with_contracts:
+            await _cleanup_finished_list(users_with_contracts, self.subscribers_db.remove_user_contract_battle, "Контракти", "menu_auctions")
 
         # Find all battles in the sniper window with purple drops (round or battle level)
         sniper_candidates = []
@@ -271,8 +323,8 @@ class BattleSniperWorker:
             bc = b.get("battleCutoff", {})
             has_purple = bool(rc.get("has_purple") or bc.get("has_purple"))
 
-            # Must be in sniper window and have purple items
-            if tm.get("isSniperWindow") and has_purple:
+            # Collect battles with purple items; per-user sniper_minutes is checked below
+            if has_purple and tm.get("status") != "finished":
                 sniper_candidates.append((alert_key, b))
 
         # Cleanup alerted_user_rounds for rounds that have finished
@@ -299,18 +351,21 @@ class BattleSniperWorker:
                             continue
 
                         user_th = self.subscribers_db.get_user_threshold(cid)
-                        if min_dmg <= user_th:
+                        user_mins = self.subscribers_db.get_user_sniper_minutes(cid)
+                        mins_left = battle.get("timing", {}).get("minutesLeft", 999)
+                        if min_dmg <= user_th and mins_left <= user_mins:
                             if cached_msg is None:
                                 cached_msg = self.build_alert_message(battle)
-                            logger.info(f"🚨 Firing sniper alert for {battle.get('region', {}).get('name', 'Battle')} to {cid} (min_dmg: {min_dmg} <= th: {user_th})")
+                            logger.info(f"🚨 Firing sniper alert for {battle.get('region', {}).get('name', 'Battle')} to {cid} (min_dmg: {min_dmg} <= th: {user_th}, mins: {mins_left} <= {user_mins})")
                             try:
                                 await self.send_telegram_alert(cid, cached_msg, url)
+                                await self._maybe_send_group_ping(cid, "sniper", cached_msg, url)
                                 self.alerted_user_rounds.add(user_alert_key)
                                 await asyncio.sleep(0.05)  # Telegram broadcast throttling
                             except Exception as e:
                                 logger.error(f"Failed to deliver to {cid}: {e}")
                         else:
-                            logger.debug(f"Skipping alert for {cid}: min_dmg {min_dmg} > personal threshold {user_th}")
+                            logger.debug(f"Skipping alert for {cid}: min_dmg {min_dmg} > {user_th} or mins {mins_left} > {user_mins}")
 
         # 2. Process active battle contracts (bounties) for users who opted in or focused
         target_contract_chat_ids = self.subscribers_db.get_contract_chat_ids()
@@ -335,14 +390,14 @@ class BattleSniperWorker:
                         if user_contract_key in self.alerted_user_contracts:
                             continue
 
-                        user_focused = self.subscribers_db.get_user_focused_battle(cid)
-                        is_focused_user = bool(user_focused and user_focused.get("battle_id"))
-                        focused_side = user_focused.get("side", "all") if is_focused_user else "all"
+                        user_focused_list = self.subscribers_db.get_user_focused_battles(cid)
+                        is_focused_user = bool(user_focused_list)
+                        matched_focus = next((f for f in user_focused_list if f.get("battle_id") == b_id), None) if is_focused_user else None
+                        focused_side = matched_focus.get("side", "all") if matched_focus else "all"
 
                         if is_focused_user:
-                            focused_bid = user_focused.get("battle_id")
-                            if b_id != focused_bid:
-                                # User is focusing on another battle -> skip to prevent spam!
+                            if not matched_focus:
+                                # User is focusing on other battles -> skip to prevent spam!
                                 continue
                             if focused_side in ("attacker", "defender") and side != focused_side:
                                 logger.debug(f"Skipping bounty alert for {cid}: bounty side '{side}' != focused side '{focused_side}'")
@@ -380,6 +435,7 @@ class BattleSniperWorker:
                                 btn_text="💰 Відкрити баунті на WarEra ↗",
                                 reply_markup={"inline_keyboard": kb}
                             )
+                            await self._maybe_send_group_ping(cid, "bounty", msg, url, btn_text="💰 Відкрити баунті на WarEra ↗")
                             self.alerted_user_contracts.add(user_contract_key)
                             await asyncio.sleep(0.05)
                         except Exception as e:
@@ -399,13 +455,16 @@ class BattleSniperWorker:
             try:
                 active_auctions = await self.analyzer.get_active_contract_auctions()
                 active_auction_ids = {a["auctionId"] for a in active_auctions if a.get("auctionId")}
+                clan_potential_dmg = await self._get_clan_potential_damage() if active_auctions else None
 
                 for a in active_auctions:
                     a_id = a.get("auctionId")
                     if not a_id:
                         continue
+                    a_bid = a.get("battleId")
+                    a_side = a.get("side", "")
                     budget = float(a.get("budget", 0.0) or 0.0)
-                    url = a.get("wareraUrl", f"https://app.warera.io/battle/{a.get('battleId')}")
+                    url = a.get("wareraUrl", f"https://app.warera.io/battle/{a_bid}")
                     cached_auction_msg: Optional[str] = None
 
                     for cid in target_auction_chat_ids:
@@ -413,17 +472,29 @@ class BattleSniperWorker:
                         if user_auction_key in self.alerted_user_auctions:
                             continue
 
-                        user_min_budget = self.subscribers_db.get_user_min_contract_budget(cid)
-                        if budget < user_min_budget:
-                            logger.debug(f"Skipping auction {a_id} for {cid}: budget {budget} < min {user_min_budget}")
-                            continue
+                        user_contract_battles = self.subscribers_db.get_user_contract_battles(cid)
+                        if user_contract_battles:
+                            matched_cb = next((cb for cb in user_contract_battles if cb.get("battle_id") == a_bid), None)
+                            if not matched_cb:
+                                continue
+                            cb_side = matched_cb.get("side", "all")
+                            if cb_side in ("attacker", "defender") and a_side and a_side != cb_side:
+                                continue
+                        else:
+                            if not self.subscribers_db.get_user_prefs(cid).get("auction_alerts", False):
+                                continue
+                            user_min_budget = self.subscribers_db.get_user_min_contract_budget(cid)
+                            if budget < user_min_budget:
+                                logger.debug(f"Skipping auction {a_id} for {cid}: budget {budget} < min {user_min_budget}")
+                                continue
 
                         if cached_auction_msg is None:
-                            cached_auction_msg = self.build_auction_alert_message(a)
+                            cached_auction_msg = self.build_auction_alert_message(a, clan_potential_dmg=clan_potential_dmg)
 
-                        logger.info(f"📢 Firing auction alert {a_id} to {cid} (budget: {budget} >= min: {user_min_budget})")
+                        logger.info(f"📢 Firing auction alert {a_id} to {cid} (budget: {budget})")
                         try:
                             await self.send_telegram_alert(cid, cached_auction_msg, url, btn_text="📝 Відкрити аукціон у грі ↗")
+                            await self._maybe_send_group_ping(cid, "auction", cached_auction_msg, url, btn_text="📝 Відкрити аукціон у грі ↗")
                             self.alerted_user_auctions.add(user_auction_key)
                             await asyncio.sleep(0.05)
                         except Exception as e:
