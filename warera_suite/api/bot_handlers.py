@@ -437,6 +437,14 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, th_text, build_threshold_keyboard())
         return
 
+    elif data == "sniper_set_th_custom":
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = "awaiting_sniper_threshold"
+        await bot.answer_callback(cb_id, "Введіть поріг урону")
+        await bot.send_message(chat_id, "⚙️ Введіть ціле позитивне число урону (наприклад: <code>40000</code>, <code>40k</code> або <code>1.5m</code>):")
+        return
+
     elif data.startswith("set_th_"):
         new_th = int(data.replace("set_th_", ""))
         bot.subscribers_db.set_user_threshold(chat_id, new_th)
@@ -490,6 +498,26 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/status", "/стан") or clean_cmd in ("status", "стан", "статус"):
         await bot.send_message(chat_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+
+    elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_threshold" and not text.startswith("/"):
+        bot._pending_input.pop(chat_id, None)
+        raw = text.strip().lower().replace(" ", "").replace(",", ".")
+        try:
+            mult = 1
+            if raw.endswith(("k", "к")):
+                mult = 1000
+                raw = raw[:-1]
+            elif raw.endswith(("m", "м")):
+                mult = 1000000
+                raw = raw[:-1]
+            val = int(float(raw) * mult)
+            if val < 1:
+                raise ValueError("Must be >= 1")
+            bot.subscribers_db.set_user_threshold(chat_id, val)
+            await bot.send_message(chat_id, f"✅ Особистий поріг урону встановлено: <b>≤ {val:,} dmg</b>".replace(",", " "), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+        except ValueError:
+            await bot.send_message(chat_id, "❌ Введіть коректне позитивне число (наприклад: <code>40000</code> або <code>40k</code>).")
+        return
 
     elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_minutes" and not text.startswith("/"):
         bot._pending_input.pop(chat_id, None)

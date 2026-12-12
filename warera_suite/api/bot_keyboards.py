@@ -245,6 +245,9 @@ def build_threshold_keyboard() -> dict:
                 {"text": "≤ 2M dmg", "callback_data": "set_th_2000000"},
             ],
             [
+                {"text": "✍️ Ввести вручну", "callback_data": "sniper_set_th_custom"},
+            ],
+            [
                 {"text": "🔙 Назад до меню снайпера", "callback_data": "menu_sniper"}
             ]
         ]
