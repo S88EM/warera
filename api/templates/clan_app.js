@@ -1161,15 +1161,29 @@ function renderShoppingList(strat) {
         const statsText = (item.target_stats || '—')
             .replace(/Крит\.?\s*-?\s*урон/gi, 'Крит. шкода')
             .replace(/урон/gi, 'шкода');
+        const fallbackSrc = item.slot === 'food'
+            ? 'https://media.warera.io/images/itemsv2/steak.png'
+            : (item.slot === 'ammo'
+                ? 'https://media.warera.io/images/itemsv2/lightAmmo.png'
+                : 'https://media.warera.io/images/itemsv2/sniper.png');
+        const imgSrc = item.image_url || fallbackSrc;
+
         return `
             <tr class="hover:bg-ui-hover/50">
                 <td class="p-2 font-medium">
-                    <span>${cleanName}</span>
-                    ${tier ? `<span class="ml-1 px-1 py-0.5 rounded bg-ui-muted text-[10px] text-ui-secondary tabular-nums">${tier}</span>` : ''}
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 p-0.5 shrink-0 flex items-center justify-center">
+                            <img src="${imgSrc}" alt="${cleanName}" class="w-full h-full object-contain" onerror="this.onerror=null; this.src='${fallbackSrc}';">
+                        </div>
+                        <div class="min-w-0 flex items-center gap-1 flex-wrap">
+                            <span class="truncate">${cleanName}</span>
+                            ${tier ? `<span class="px-1 py-0.5 rounded bg-ui-muted text-[10px] text-ui-secondary tabular-nums shrink-0">${tier}</span>` : ''}
+                        </div>
+                    </div>
                 </td>
                 <td class="p-2 text-ui-secondary text-[11px]">${statsText}</td>
-                <td class="p-2 text-center tabular-nums">${qty}</td>
-                <td class="p-2 text-right tabular-nums font-semibold ${item.already_equipped ? 'text-emerald-400' : ''}">${price}</td>
+                <td class="p-2 text-center tabular-nums whitespace-nowrap">${qty}</td>
+                <td class="p-2 text-right tabular-nums whitespace-nowrap font-semibold ${item.already_equipped ? 'text-emerald-400' : ''}">${price}</td>
             </tr>
         `;
     }).join('');
