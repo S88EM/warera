@@ -362,8 +362,8 @@ async def handle_api_calculator(request: web.Request) -> web.Response:
         "build_slots": [
             {"slot": "weapon", "image_url": "https://media.warera.io/images/itemsv2/sniper.png", "name": "Sniper Rifle", "tier": 4, "target_stats": "Атк +42 · Крит. шкода +12%", "qty_needed": max(1, (hits + 99) // 100), "total_price": round(cost * 0.45, 2)},
             {"slot": "chest", "image_url": "https://media.warera.io/images/itemsv2/chest.png", "name": "Combat Vest", "tier": 4, "target_stats": "Броня +18 · Ухил +6%", "qty_needed": 1, "total_price": round(cost * 0.25, 2)},
-            {"slot": "food", "image_url": "https://media.warera.io/images/itemsv2/cookedFish.png" if food != "steak" else "https://media.warera.io/images/itemsv2/steak.png", "name": food_name, "tier": None, "target_stats": "+15 HP / шт", "qty_needed": max(1, hits // 14), "total_price": round(cost * 0.15, 2)},
-            {"slot": "ammo", "image_url": "https://media.warera.io/images/itemsv2/ammo.png", "name": f"Набої {ammo_badge}", "tier": None, "target_stats": f"Шкода {ammo_badge}", "qty_needed": hits, "total_price": round(cost * 0.15, 2)},
+            {"slot": "food", "item_code": "cookedFish" if food != "steak" else "steak", "image_url": "https://media.warera.io/images/itemsv2/cookedFish.png" if food != "steak" else "https://media.warera.io/images/itemsv2/steak.png", "name": food_name, "tier": None, "target_stats": "+15 HP / шт", "qty_needed": max(1, hits // 14), "total_price": round(cost * 0.15, 2)},
+            {"slot": "ammo", "item_code": ammo if ammo != "auto" else "ammo", "image_url": "https://media.warera.io/images/itemsv2/ammo.png", "name": f"Набої {ammo_badge}", "tier": None, "target_stats": f"Шкода {ammo_badge}", "qty_needed": hits, "total_price": round(cost * 0.15, 2)},
         ],
     }
     strat_alt = dict(strat_best, strategy_key="mythic_t6_demo", label="Максимум T5/T6", grand_total_cost=round(cost * 1.45, 2), net_profit=round(-cost * 0.15, 2), is_best_value=False)

@@ -1144,6 +1144,65 @@ function selectStrategyRow(stratKey) {
     renderCalculatorUI(activeCalcData);
 }
 
+const TIER_STYLES = {
+    1: {
+        wrapper: 'border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800/80',
+        badge: 'border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300'
+    },
+    2: {
+        wrapper: 'border-emerald-500/50 bg-emerald-500/15',
+        badge: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+    },
+    3: {
+        wrapper: 'border-sky-500/50 bg-sky-500/15',
+        badge: 'border-sky-500/50 bg-sky-500/15 text-sky-600 dark:text-sky-400'
+    },
+    4: {
+        wrapper: 'border-purple-500/50 bg-purple-500/15',
+        badge: 'border-purple-500/50 bg-purple-500/15 text-purple-600 dark:text-purple-400'
+    },
+    5: {
+        wrapper: 'border-amber-500/50 bg-amber-500/15',
+        badge: 'border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-400'
+    },
+    6: {
+        wrapper: 'border-red-500/50 bg-red-500/15',
+        badge: 'border-red-500/50 bg-red-500/15 text-red-600 dark:text-red-400'
+    }
+};
+
+function getItemTierStyle(item) {
+    const code = (item.item_code || '').toLowerCase();
+    const name = (item.name || '').toLowerCase();
+    const rarity = (item.rarity || '').toLowerCase();
+    const slot = (item.slot || '').toLowerCase();
+
+    let tierNum = Number(item.tier) || 0;
+    if (!tierNum) {
+        if (rarity === 'mythic') tierNum = 6;
+        else if (rarity === 'legendary') tierNum = 5;
+        else if (rarity === 'epic') tierNum = 4;
+        else if (rarity === 'rare') tierNum = 3;
+        else if (rarity === 'uncommon') tierNum = 2;
+        else if (rarity === 'common') tierNum = 1;
+    }
+
+    if (!tierNum && (slot === 'ammo' || code.includes('ammo') || name.includes('набої'))) {
+        if (code === 'heavyammo' || name.includes('+40') || name.includes('фіолет')) tierNum = 4;
+        else if (code === 'ammo' || name.includes('+20') || name.includes('син')) tierNum = 3;
+        else if (code === 'lightammo' || name.includes('+10') || name.includes('зелен')) tierNum = 2;
+        else tierNum = 1;
+    }
+
+    if (!tierNum && (slot === 'food' || code === 'steak' || code === 'cookedfish' || code === 'fish')) {
+        if (code === 'cookedfish' || code === 'fish' || name.includes('риб')) tierNum = 4;
+        else if (code === 'steak' || name.includes('стейк')) tierNum = 3;
+        else tierNum = 1;
+    }
+
+    return TIER_STYLES[tierNum] || TIER_STYLES[1];
+}
+
 function renderShoppingList(strat) {
     const tbody = document.getElementById('calcShoppingTableBody');
     if (!tbody || !strat) return;
@@ -1155,6 +1214,7 @@ function renderShoppingList(strat) {
     tbody.innerHTML = slots.map(item => {
         const cleanName = (item.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
         const tier = item.tier ? `T${item.tier}` : '';
+        const tierStyle = getItemTierStyle(item);
         const qty = item.qty_needed ?? item.qty_required_total ?? item.qty ?? item.units ?? 0;
         const rawPrice = item.total_price ?? item.total_cost ?? item.price ?? 0;
         const price = item.already_equipped ? 'Надіто' : `${formatNumber(rawPrice)} Coins`;
@@ -1172,12 +1232,12 @@ function renderShoppingList(strat) {
             <tr class="hover:bg-ui-hover/50">
                 <td class="p-2 font-medium">
                     <div class="flex items-center gap-2 min-w-0">
-                        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 p-0.5 shrink-0 flex items-center justify-center">
+                        <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-md border ${tierStyle.wrapper} p-0.5 shrink-0 flex items-center justify-center">
                             <img src="${imgSrc}" alt="${cleanName}" class="w-full h-full object-contain" onerror="this.onerror=null; this.src='${fallbackSrc}';">
                         </div>
                         <div class="min-w-0 flex items-center gap-1 flex-wrap">
                             <span class="truncate">${cleanName}</span>
-                            ${tier ? `<span class="px-1 py-0.5 rounded bg-ui-muted text-[10px] text-ui-secondary tabular-nums shrink-0">${tier}</span>` : ''}
+                            ${tier ? `<span class="px-1 py-0.5 rounded border ${tierStyle.badge} text-[10px] font-semibold tabular-nums shrink-0">${tier}</span>` : ''}
                         </div>
                     </div>
                 </td>
