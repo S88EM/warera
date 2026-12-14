@@ -2,248 +2,226 @@
 <html lang="uk" class="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WarEra · Моніторинг фіолетового дропу в битвах ⚔️🟣</title>
-    <!-- Tailwind CSS CDN -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>WarEra · Снайпер Битв (Purple Sniper)</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('warera_theme') || 'dark';
+                if (t === 'dark') document.documentElement.classList.add('dark');
+                else document.documentElement.classList.remove('dark');
+            } catch (e) {}
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
-                    colors: {
-                        darkbg: '#0a0d14',
-                        cardbg: '#111622',
-                        hoverbg: '#1a2234',
-                        bordercolor: '#212c42',
-                        purpleglow: '#a855f7',
-                        goldglow: '#f59e0b',
-                        mythicred: '#ef4444'
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
                     }
                 }
             }
         }
     </script>
-    <!-- FontAwesome 6 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Google Font: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; background-color: #0a0d14; color: #f3f4f6; }
-        .glass-panel { background: rgba(17, 22, 34, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(33, 44, 66, 0.8); }
-        .item-badge-epic { background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.4); color: #c084fc; }
-        .item-badge-legendary { background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; }
-        .item-badge-mythic { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #f87171; }
-        .item-badge-rare { background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.4); color: #60a5fa; }
-        .item-badge-uncommon { background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; }
-        .item-badge-none { background: rgba(107, 114, 128, 0.15); border: 1px solid rgba(107, 114, 128, 0.4); color: #9ca3af; }
-        .pulse-subtle { animation: pulseGlow 2s infinite; }
-        @keyframes pulseGlow {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.85; transform: scale(1.02); }
-        }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #0a0d14; }
-        ::-webkit-scrollbar-thumb { background: #212c42; border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- INCLUDE: design_system.css -->
 </head>
-<body class="min-h-screen flex flex-col antialiased selection:bg-purple-600 selection:text-white">
+<body class="min-h-screen flex flex-col bg-ui-app text-ui-primary selection:bg-zinc-700 selection:text-white">
 
-    <!-- Top Navigation Bar -->
-    <header class="sticky top-0 z-40 bg-darkbg/95 backdrop-blur border-b border-bordercolor px-4 py-3">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-600 to-indigo-800 flex items-center justify-center text-white shadow-lg shadow-purple-500/25 shrink-0">
-                    <i class="fa-solid fa-crosshairs text-lg"></i>
+    <!-- Unified Top Header -->
+    <header class="sticky top-0 z-40 ui-header px-3 sm:px-6 h-14 flex items-center">
+        <div class="max-w-7xl w-full mx-auto flex items-center justify-between gap-3">
+            <!-- Brand + Live Sync -->
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-lg ui-card flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-crosshairs text-xs text-purple-400"></i>
                 </div>
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
-                            WarEra <span class="text-purple-400 font-extrabold">Purple Sniper</span>
-                        </h1>
-                        <span class="text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20 font-medium">
-                            Combat Intel
-                        </span>
-                    </div>
-                    <p class="text-xs text-gray-400 hidden sm:block">
-                        Моніторинг мінімального порогу шкоди для фіолетового дропу (T4 Epic+) &bull; Снайперське вікно 15–20 хв
-                    </p>
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-bold text-sm tracking-tight truncate">Black Mace • Снайпер</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1.5 shrink-0">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span>LIVE</span>
+                    </span>
                 </div>
             </div>
 
-            <!-- Controls -->
-            <div class="flex items-center gap-2">
-                <a href="./clan" class="px-2.5 py-1.5 rounded-lg bg-indigo-950/60 hover:bg-indigo-900/80 text-indigo-300 hover:text-white border border-indigo-800/40 text-xs font-medium transition flex items-center gap-1.5" title="Штаб Клану">
-                    <i class="fa-solid fa-shield-halved text-indigo-400"></i><span class="hidden sm:inline">Штаб </span>Клану
+            <!-- Desktop Navigation Tabs (>= 768px) -->
+            <nav class="hidden md:flex items-center gap-1 bg-ui-surface p-1 rounded-lg border border-ui" aria-label="Головна навігація">
+                <a href="./clan" class="ui-nav-tab">
+                    <i class="fa-solid fa-shield-halved text-[11px]"></i>
+                    <span>Штаб</span>
                 </a>
-                <a href="./" class="px-2.5 py-1.5 rounded-lg bg-blue-950/60 hover:bg-blue-900/80 text-blue-300 hover:text-white border border-blue-800/40 text-xs font-medium transition flex items-center gap-1.5" title="Маркет Сканер">
-                    <i class="fa-solid fa-gem text-blue-400"></i><span class="hidden sm:inline">Маркет </span>Штаб
+                <a href="./battles" class="ui-nav-tab active">
+                    <i class="fa-solid fa-crosshairs text-[11px] text-purple-400"></i>
+                    <span>Снайпер Битв</span>
                 </a>
-                <button id="refreshBtn" onclick="fetchData(true)" class="px-3 py-1.5 rounded-lg bg-cardbg hover:bg-hoverbg border border-bordercolor text-xs font-medium text-gray-300 hover:text-white transition flex items-center gap-1.5 shadow-sm">
-                    <i id="refreshIcon" class="fa-solid fa-arrows-rotate"></i>
+                <a href="./clan#report" class="ui-nav-tab">
+                    <i class="fa-solid fa-chart-column text-[11px]"></i>
+                    <span>Звіт</span>
+                </a>
+            </nav>
+
+            <!-- Right Actions -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" id="refreshBtn" onclick="fetchData(true)" class="ui-btn h-8 px-2.5 rounded-lg text-xs" title="Оновити дані">
+                    <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-xs"></i>
                     <span class="hidden sm:inline">Оновити</span>
                 </button>
-                <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                    <span class="hidden sm:inline">LIVE</span>
-                </div>
+                <button type="button" onclick="toggleTheme()" class="ui-btn w-8 h-8 rounded-lg" title="Перемкнути тему (Dark / Light)" aria-label="Перемкнути тему">
+                    <i data-theme-icon class="fa-solid fa-sun text-xs text-amber-400"></i>
+                </button>
             </div>
         </div>
     </header>
 
-    <!-- Main Content Area -->
-    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 pb-24 md:pb-8 space-y-3">
 
         <!-- Sniper Window Alert Banner -->
-        <div id="sniperAlertBanner" class="hidden p-4 rounded-2xl border border-emerald-500/40 bg-emerald-950/20 backdrop-blur flex items-center justify-between gap-3">
+        <div id="sniperAlertBanner" class="hidden ui-card rounded-lg border-emerald-500/40 bg-emerald-500/5 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-bullseye text-lg animate-pulse"></i>
+                <div class="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-bullseye text-sm animate-pulse"></i>
                 </div>
                 <div>
-                    <h4 class="text-sm font-bold text-white flex items-center gap-2">
-                        <span>🎯 Увага: відкрито снайперське вікно!</span>
-                        <span id="sniperAlertCount" class="px-2 py-0.2 rounded-full bg-emerald-500 text-black text-[11px] font-extrabold">0</span>
-                    </h4>
-                    <p class="text-xs text-emerald-200/80">
-                        Битви, що завершуються за 15–20 хв: дані про поріг шкоди стабільні та на 95% точні. Ідеальний момент для забирання слоту!
-                    </p>
+                    <div class="text-xs sm:text-sm font-bold flex items-center gap-2">
+                        <span>Відкрито снайперське вікно (15–20 хв)</span>
+                        <span id="sniperAlertCount" class="px-1.5 py-0.5 rounded-full bg-emerald-500 text-zinc-950 text-[10px] font-bold tabular-nums">0</span>
+                    </div>
+                    <p class="text-[11px] text-ui-secondary">Поріг шкоди стабілізувався — оптимальний момент для захоплення слоту.</p>
                 </div>
             </div>
-            <button onclick="setFilterSniperOnly()" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition whitespace-nowrap shadow-sm">
+            <button type="button" onclick="setFilterSniperOnly()" class="h-8 px-3 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition whitespace-nowrap shrink-0">
                 Показати тільки їх
             </button>
         </div>
 
-        <!-- KPI Summary Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-            <!-- Total Battles -->
-            <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden">
-                <div class="flex items-center justify-between text-gray-400 mb-2">
-                    <span class="text-xs font-medium uppercase tracking-wider">Активні битви</span>
-                    <i class="fa-solid fa-swords text-blue-400"></i>
+        <!-- Compact 4-Card KPI Row -->
+        <section class="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div class="ui-card rounded-lg px-3 py-2.5">
+                <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                    <span>Активні битви</span>
+                    <i class="fa-solid fa-swords text-[10px] text-ui-muted"></i>
                 </div>
-                <div id="statTotalBattles" class="text-2xl sm:text-3xl font-extrabold text-white">—</div>
-                <div class="text-[11px] text-gray-400 mt-1">Всі гарячі точки світу</div>
+                <div id="statTotalBattles" class="text-xl font-bold tabular-nums mt-0.5">—</div>
             </div>
 
-            <!-- Purple Battles -->
-            <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden">
-                <div class="flex items-center justify-between text-gray-400 mb-2">
-                    <span class="text-xs font-medium uppercase tracking-wider">Битви з фіолом</span>
-                    <i class="fa-solid fa-sparkles text-purple-400"></i>
+            <div class="ui-card rounded-lg px-3 py-2.5">
+                <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                    <span>З фіолом (T4+)</span>
+                    <i class="fa-solid fa-sparkles text-[10px] text-purple-400"></i>
                 </div>
-                <div id="statPurpleBattles" class="text-2xl sm:text-3xl font-extrabold text-purple-400">—</div>
-                <div class="text-[11px] text-gray-400 mt-1">Де вже є фіолетовий лут</div>
+                <div id="statPurpleBattles" class="text-xl font-bold text-purple-400 tabular-nums mt-0.5">—</div>
             </div>
 
-            <!-- Lowest Damage to Purple -->
-            <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between border-purple-500/30 relative overflow-hidden bg-gradient-to-br from-purple-900/20 to-cardbg">
-                <div class="flex items-center justify-between text-gray-400 mb-2">
-                    <span class="text-xs font-medium uppercase tracking-wider text-purple-300">🔥 Найнижчий поріг</span>
-                    <i class="fa-solid fa-fire text-amber-400"></i>
+            <div class="ui-card rounded-lg px-3 py-2.5">
+                <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                    <span>Найнижчий поріг</span>
+                    <i class="fa-solid fa-fire text-[10px] text-amber-400"></i>
                 </div>
-                <div id="statMinPurpleDmg" class="text-2xl sm:text-3xl font-extrabold text-amber-300">—</div>
-                <div id="statMinPurpleLoc" class="text-[11px] text-purple-200/70 truncate mt-1">Шукаємо найвигіднішу...</div>
+                <div id="statMinPurpleDmg" class="text-xl font-bold text-amber-400 tabular-nums mt-0.5">—</div>
+                <div id="statMinPurpleLoc" class="text-[10px] text-ui-muted truncate">—</div>
             </div>
 
-            <!-- Sniper Window Count -->
-            <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden">
-                <div class="flex items-center justify-between text-gray-400 mb-2">
-                    <span class="text-xs font-medium uppercase tracking-wider text-emerald-400">🎯 У вікні 15–20 хв</span>
-                    <i class="fa-solid fa-stopwatch text-emerald-400"></i>
+            <div class="ui-card rounded-lg px-3 py-2.5">
+                <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                    <span>У вікні 15–20 хв</span>
+                    <i class="fa-solid fa-stopwatch text-[10px] text-emerald-400"></i>
                 </div>
-                <div id="statSniperCount" class="text-2xl sm:text-3xl font-extrabold text-emerald-400">0</div>
-                <div class="text-[11px] text-gray-400 mt-1">Готові для точного удару</div>
+                <div id="statSniperCount" class="text-xl font-bold text-emerald-400 tabular-nums mt-0.5">0</div>
             </div>
-        </div>
+        </section>
 
         <!-- Filters & Search Toolbar -->
-        <div class="glass-panel rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2 sm:gap-3 flex-1 min-w-[280px]">
-                <!-- Search -->
+        <section class="ui-card rounded-lg p-2.5 sm:p-3 space-y-2">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="relative flex-1 sm:max-w-xs">
-                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-xs"></i>
-                    <input type="text" id="searchInput" oninput="applyFilters()" placeholder="Пошук країни чи регіону..." class="w-full bg-darkbg border border-bordercolor rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 transition">
+                    <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-ui-muted text-[11px]"></i>
+                    <input type="text" id="searchInput" oninput="applyFilters()" placeholder="Пошук країни чи регіону..." class="ui-input w-full h-8 rounded-md pl-7 pr-2.5 text-xs">
                 </div>
+                <span id="filteredCount" class="text-[11px] text-ui-muted tabular-nums">Завантаження...</span>
+            </div>
 
-                <!-- Timing / Stage Filter -->
-                <select id="timingFilter" onchange="applyFilters()" class="bg-darkbg border border-bordercolor rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-purple-500 font-medium">
-                    <option value="all">⏳ Всі етапи раунду</option>
-                    <option value="sniper">🎯 Снайперське вікно (15–20 хв)</option>
-                    <option value="closing_soon">⚡ Закінчуються скоро (&lt; 35 хв)</option>
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-ui">
+                <select id="timingFilter" onchange="applyFilters()" class="ui-select h-8 rounded-md px-2.5 text-xs font-medium shrink-0 cursor-pointer">
+                    <option value="all">Всі етапи раунду</option>
+                    <option value="sniper">Вікно 15–20 хв</option>
+                    <option value="closing_soon">Закінчуються (&lt; 35 хв)</option>
                 </select>
 
-                <!-- Max Damage Filter -->
-                <select id="dmgFilter" onchange="applyFilters()" class="bg-darkbg border border-bordercolor rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-purple-500">
-                    <option value="75000" selected>🎯 До 75k (Снайперський поріг)</option>
-                    <option value="100000">🔥 До 100k (Супер легкі)</option>
-                    <option value="300000">⚡ До 300k (Доступні)</option>
+                <select id="dmgFilter" onchange="applyFilters()" class="ui-select h-8 rounded-md px-2.5 text-xs font-medium shrink-0 cursor-pointer">
+                    <option value="75000" selected>До 75k (Снайпер)</option>
+                    <option value="100000">До 100k (Легкі)</option>
+                    <option value="300000">До 300k</option>
                     <option value="purple_only">Всі з фіолом</option>
-                    <option value="all">Будь-який дамаг</option>
+                    <option value="all">Будь-яка шкода</option>
                 </select>
 
-                <!-- Battle Type Filter -->
-                <select id="typeFilter" onchange="applyFilters()" class="bg-darkbg border border-bordercolor rounded-xl px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-purple-500">
+                <select id="typeFilter" onchange="applyFilters()" class="ui-select h-8 rounded-md px-2.5 text-xs font-medium shrink-0 cursor-pointer">
                     <option value="all">Всі типи битв</option>
-                    <option value="war">🔴 Війни</option>
-                    <option value="resistance">🛡️ Повстання</option>
+                    <option value="war">Війни</option>
+                    <option value="resistance">Повстання</option>
                 </select>
 
-                <!-- Bounties / Contracts Filter -->
-                <select id="bountyFilter" onchange="applyFilters()" class="bg-darkbg border border-bordercolor rounded-xl px-3 py-1.5 text-xs text-amber-300 focus:outline-none focus:border-amber-500 font-medium">
+                <select id="bountyFilter" onchange="applyFilters()" class="ui-select h-8 rounded-md px-2.5 text-xs font-medium shrink-0 cursor-pointer">
                     <option value="all">Всі битви</option>
-                    <option value="bounties_only">💰 Тільки з Баунті (Оплата за урон)</option>
+                    <option value="bounties_only">Тільки з Баунті</option>
                 </select>
             </div>
-
-            <!-- Status counter -->
-            <div class="flex items-center gap-2 text-xs text-gray-400">
-                <span id="filteredCount">Завантаження...</span>
-            </div>
-        </div>
+        </section>
 
         <!-- Battles List -->
-        <div id="battlesContainer" class="space-y-4">
-            <!-- Loading Skeleton -->
-            <div class="glass-panel rounded-2xl p-8 text-center text-gray-400 space-y-3">
-                <i class="fa-solid fa-circle-notch fa-spin text-2xl text-purple-500"></i>
-                <p class="text-sm">Аналізуємо всі відкриті битви, рахуємо час до кінця раунду...</p>
+        <div id="battlesContainer" class="space-y-3">
+            <div class="ui-card rounded-lg p-8 text-center text-ui-muted text-xs space-y-2">
+                <i class="fa-solid fa-circle-notch fa-spin text-lg text-purple-400"></i>
+                <p>Аналізуємо активні битви...</p>
             </div>
         </div>
-
     </main>
 
-    <!-- Modal for Detailed Battle Drop Ranking -->
-    <div id="rankingModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
-        <div class="glass-panel bg-cardbg rounded-2xl border border-bordercolor w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            <div class="p-4 border-b border-bordercolor flex items-center justify-between">
+    <!-- Mobile Bottom Tab Bar (< 768px) -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 ui-bottom-nav grid grid-cols-3" aria-label="Мобільна навігація">
+        <a href="./clan" class="ui-mobile-tab">
+            <i class="fa-solid fa-shield-halved text-sm"></i>
+            <span>Штаб</span>
+        </a>
+        <a href="./battles" class="ui-mobile-tab active">
+            <i class="fa-solid fa-crosshairs text-sm text-purple-400"></i>
+            <span>Снайпер</span>
+        </a>
+        <a href="./clan#report" class="ui-mobile-tab">
+            <i class="fa-solid fa-chart-column text-sm"></i>
+            <span>Звіт</span>
+        </a>
+    </nav>
+
+    <!-- Detailed Battle Drop Ranking Modal -->
+    <div id="rankingModal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4" onclick="if (event.target === this) closeModal()">
+        <div class="ui-card rounded-xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-4 py-3 border-b border-ui bg-ui-surface flex items-center justify-between">
                 <div>
-                    <h3 id="modalTitle" class="text-base font-bold text-white flex items-center gap-2">
-                        <span>Детальний рейтинг дропу</span>
-                    </h3>
-                    <p id="modalSubtitle" class="text-xs text-gray-400">Розподіл нагород за рангами</p>
+                    <h3 id="modalTitle" class="text-sm font-bold">Детальний рейтинг дропу</h3>
+                    <p id="modalSubtitle" class="text-[11px] text-ui-muted">Розподіл нагород за рангами</p>
                 </div>
-                <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-darkbg hover:bg-hoverbg text-gray-400 hover:text-white flex items-center justify-center transition">
-                    <i class="fa-solid fa-xmark"></i>
+                <button type="button" onclick="closeModal()" class="ui-btn w-8 h-8 rounded-lg">
+                    <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             </div>
-            <div class="p-4 overflow-y-auto flex-1 space-y-2" id="modalRanksList">
-                <!-- Injected via JS -->
-            </div>
+            <div class="p-4 overflow-y-auto flex-1 space-y-1.5" id="modalRanksList"></div>
         </div>
     </div>
 
     <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-purple-600 text-white text-xs font-medium shadow-lg transform translate-y-20 opacity-0 transition-all duration-300">
-        Сповіщення
-    </div>
+    <div id="toast" class="fixed bottom-20 md:bottom-5 right-4 z-50 transform translate-y-20 opacity-0 transition-all duration-300 px-3.5 py-2.5 rounded-lg shadow-xl text-xs font-medium flex items-center gap-2 pointer-events-none"></div>
 
     <!-- INCLUDE: common_utils.js -->
-
+    <!-- INCLUDE: ui_store.js -->
     <!-- INCLUDE: battles_app.js -->
 </body>
 </html>

@@ -1,0 +1,262 @@
+/* WarEra HQ — shadcn/ui Zinc Design System (Dark + Light) */
+
+:root {
+  --bg-app: #ffffff;
+  --bg-surface: #fafafa;
+  --bg-card: #ffffff;
+  --bg-muted: #f4f4f5;
+  --bg-hover: #f4f4f5;
+  --border-color: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --ring-color: #18181b;
+  --accent-primary: #18181b;
+  --accent-primary-fg: #fafafa;
+  --shadow-sm: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
+}
+
+html.dark {
+  --bg-app: #09090b;
+  --bg-surface: #0c0c0e;
+  --bg-card: #18181b;
+  --bg-muted: #27272a;
+  --bg-hover: #27272a;
+  --border-color: #27272a;
+  --border-strong: #3f3f46;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --ring-color: #d4d4d8;
+  --accent-primary: #fafafa;
+  --accent-primary-fg: #09090b;
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+}
+
+html, body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Enforce tabular-nums on numbers, timers, damage, prices */
+.tabular-nums,
+.font-mono,
+input[type="number"],
+table td,
+table th {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Surface & Card primitives */
+.ui-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
+.ui-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
+}
+
+.ui-card-interactive {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.ui-card-interactive:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-hover);
+}
+
+.ui-header {
+  background-color: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ui-bottom-nav {
+  background-color: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--border-color);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Inputs & Selects */
+.ui-input,
+.ui-select {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-input:focus,
+.ui-select:focus {
+  outline: none;
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring-color) 18%, transparent);
+}
+
+.ui-input::placeholder {
+  color: var(--text-muted);
+}
+
+/* Buttons & Filter Chips */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  font-weight: 500;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.ui-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.ui-btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-fg);
+  border: 1px solid var(--accent-primary);
+  font-weight: 600;
+}
+
+.ui-btn-primary:hover {
+  opacity: 0.9;
+}
+
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-card);
+  color: var(--text-secondary);
+  font-weight: 500;
+  transition: all 150ms ease;
+}
+
+.ui-chip:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ui-chip.active {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-fg);
+  border-color: var(--accent-primary);
+  font-weight: 600;
+}
+
+/* Nav Tabs */
+.ui-nav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.ui-nav-tab:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-muted);
+}
+
+.ui-nav-tab.active {
+  color: var(--text-primary);
+  background-color: var(--bg-muted);
+  font-weight: 600;
+}
+
+.ui-mobile-tab {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: color 150ms ease;
+}
+
+.ui-mobile-tab.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Utility classes for text & borders */
+.text-ui-primary { color: var(--text-primary); }
+.text-ui-secondary { color: var(--text-secondary); }
+.text-ui-muted { color: var(--text-muted); }
+.bg-ui-app { background-color: var(--bg-app); }
+.bg-ui-surface { background-color: var(--bg-surface); }
+.bg-ui-card { background-color: var(--bg-card); }
+.bg-ui-muted { background-color: var(--bg-muted); }
+.border-ui { border-color: var(--border-color); }
+
+/* Hide scrollbars cleanly */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+
+/* Sheet / Drawer animations */
+@keyframes sheetSlideInRight {
+  from { transform: translateX(100%); opacity: 0.6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes sheetSlideInUp {
+  from { transform: translateY(100%); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.ui-sheet-panel {
+  background-color: var(--bg-surface);
+  border-color: var(--border-color);
+  animation: sheetSlideInUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 768px) {
+  .ui-sheet-panel {
+    animation: sheetSlideInRight 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* Sniper Rarity Badges */
+.item-badge-epic { background: rgba(168, 85, 247, 0.14); border: 1px solid rgba(168, 85, 247, 0.35); color: #a855f7; }
+html.dark .item-badge-epic { color: #c084fc; }
+.item-badge-legendary { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: #d97706; }
+html.dark .item-badge-legendary { color: #fbbf24; }
+.item-badge-mythic { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #dc2626; }
+html.dark .item-badge-mythic { color: #f87171; }
+.item-badge-rare { background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35); color: #2563eb; }
+html.dark .item-badge-rare { color: #60a5fa; }
+.item-badge-uncommon { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #059669; }
+html.dark .item-badge-uncommon { color: #34d399; }
+.item-badge-none { background: rgba(113, 113, 122, 0.12); border: 1px solid rgba(113, 113, 122, 0.3); color: var(--text-secondary); }

@@ -21,6 +21,18 @@ function formatMillions(num) {
 const formatDmg = formatMillions;
 const formatCompact = formatMillions;
 
+// Ukrainian grammatical pluralization: pluralizeUk(5, 'боєць', 'бійці', 'бійців') -> 'бійців'
+function pluralizeUk(n, one, few, many) {
+    const abs = Math.abs(Math.floor(Number(n) || 0));
+    const mod100 = abs % 100;
+    const mod10 = abs % 10;
+    if (mod100 >= 11 && mod100 <= 19) return many;
+    if (mod10 === 1) return one;
+    if (mod10 >= 2 && mod10 <= 4) return few;
+    return many;
+}
+window.pluralizeUk = pluralizeUk;
+
 // Resolve API URL with Ingress prefix awareness
 function getApiUrl(endpoint) {
     const cleanEndpoint = endpoint.replace(/^\/+/, '');
@@ -49,12 +61,12 @@ function showToast(msg, isSuccess = true) {
         : 'bg-slate-900/95 text-rose-400 border border-rose-500/30';
     const iconClass = isSuccess ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
 
-    toast.className = `fixed bottom-5 right-5 z-50 transform translate-y-0 opacity-100 transition-all duration-300 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2.5 backdrop-blur-md ${bgClass}`;
+    toast.className = `fixed bottom-20 md:bottom-5 right-4 z-50 transform translate-y-0 opacity-100 transition-all duration-300 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2.5 backdrop-blur-md ${bgClass}`;
     toast.innerHTML = `<i class="fa-solid ${iconClass} text-sm"></i> <span>${msg}</span>`;
 
     if (window._toastTimeout) clearTimeout(window._toastTimeout);
     window._toastTimeout = setTimeout(() => {
-        toast.className = 'fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none';
+        toast.className = 'fixed bottom-20 md:bottom-5 right-4 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none';
     }, 3500);
 }
 

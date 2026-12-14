@@ -2,655 +2,666 @@
 <html lang="uk" class="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WarEra · Штаб Клану (Combat Intelligence)</title>
-    <!-- Tailwind CSS CDN -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>WarEra · Black Mace • Штаб</title>
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('warera_theme') || 'dark';
+                if (t === 'dark') document.documentElement.classList.add('dark');
+                else document.documentElement.classList.remove('dark');
+            } catch (e) {}
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
-                    colors: {
-                        darkbg: '#0a0d14',
-                        cardbg: '#111622',
-                        hoverbg: '#1a2234',
-                        bordercolor: '#212c42'
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
                     }
                 }
             }
         }
     </script>
-    <!-- FontAwesome 6 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Google Font: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; background-color: #0a0d14; color: #f3f4f6; }
-        .glass-panel { background: rgba(17, 22, 34, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(33, 44, 66, 0.8); }
-        .tab-btn.active { background: #2563eb; color: #ffffff; font-weight: 600; }
-        .view-btn.active { background: #2563eb; color: #ffffff; font-weight: 600; }
-        .no-scrollbar::-webkit-scrollbar { display: none; }
-        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #0a0d14; }
-        ::-webkit-scrollbar-thumb { background: #212c42; border-radius: 4px; }
-        ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- INCLUDE: design_system.css -->
 </head>
-<body class="min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+<body class="min-h-screen flex flex-col bg-ui-app text-ui-primary selection:bg-zinc-700 selection:text-white">
 
-    <!-- Top Navigation Bar -->
-    <header class="sticky top-0 z-40 bg-darkbg/95 backdrop-blur border-b border-bordercolor px-3 sm:px-4 py-2 sm:py-2.5">
-        <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+    <!-- Unified Top Header -->
+    <header class="sticky top-0 z-40 ui-header px-3 sm:px-6 h-14 flex items-center">
+        <div class="max-w-7xl w-full mx-auto flex items-center justify-between gap-3">
+            <!-- Brand + Live Sync -->
             <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-800 flex items-center justify-center text-white shadow-lg shadow-blue-500/20 shrink-0">
-                    <i class="fa-solid fa-shield-halved text-sm sm:text-base"></i>
+                <div class="w-8 h-8 rounded-lg ui-card flex items-center justify-center shrink-0 overflow-hidden">
+                    <img id="headerClanAvatar" src="https://media.warera.io/avatars/mu/mu-69af3162a583a3b5f9941e71-1790698677633-kmc5qgys.png" alt="BM" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                    <i class="fa-solid fa-shield-halved text-xs text-ui-primary hidden"></i>
                 </div>
-                <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                        <span class="font-extrabold text-white text-sm sm:text-base tracking-tight truncate" id="headerClanTitle">WarEra · Штаб Клану</span>
-                        <span id="liveFreshnessBadge" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-950/90 text-emerald-400 border border-emerald-800/60 tracking-wide flex items-center gap-1.5 shrink-0" title="Час з моменту останньої синхронізації з грою">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                            <span id="liveFreshnessText">Оновлення...</span>
-                        </span>
-                    </div>
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-bold text-sm tracking-tight truncate" id="headerClanTitle">Black Mace • Штаб</span>
+                    <span id="liveFreshnessBadge" class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1.5 shrink-0 tabular-nums" title="Час з моменту останньої синхронізації з грою">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span id="liveFreshnessText" class="hidden sm:inline">Оновлення...</span>
+                        <span class="sm:hidden">LIVE</span>
+                    </span>
                 </div>
             </div>
 
-            <!-- Header Actions -->
-            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <a href="./league" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 hover:text-white border border-amber-800/40 text-xs font-medium transition flex items-center gap-1.5" title="Калькулятор Ліги">
-                    <i class="fa-solid fa-trophy text-amber-400"></i><span class="hidden md:inline">Ліга</span>
-                </a>
-                <a href="./battles" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-purple-950/60 hover:bg-purple-900/80 text-purple-300 hover:text-white border border-purple-800/40 text-xs font-medium transition flex items-center gap-1.5" title="Purple Sniper">
-                    <i class="fa-solid fa-crosshairs text-purple-400"></i><span class="hidden md:inline">Снайпер </span>Битв
-                </a>
-                <a href="./" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-blue-950/60 hover:bg-blue-900/80 text-blue-300 hover:text-white border border-blue-800/40 text-xs font-medium transition flex items-center gap-1.5" title="Маркет Сканер">
-                    <i class="fa-solid fa-gem text-blue-400"></i><span class="hidden md:inline">Маркет</span>
-                </a>
-                <button onclick="copyDiscordReport()" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md transition-all flex items-center gap-1.5" title="Скопіювати бойовий звіт">
-                    <i class="fa-solid fa-copy"></i> <span class="hidden sm:inline">Звіт</span>
+            <!-- Desktop Navigation Tabs (>= 768px) -->
+            <nav class="hidden md:flex items-center gap-1 bg-ui-surface p-1 rounded-lg border border-ui" aria-label="Головна навігація">
+                <button type="button" onclick="switchClanView('hq')" id="navTabHQ" class="ui-nav-tab active">
+                    <i class="fa-solid fa-shield-halved text-[11px]"></i>
+                    <span>Штаб</span>
                 </button>
-                <button onclick="loadClanData(true)" class="p-1.5 sm:p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs border border-bordercolor transition-colors" title="Оновити дані">
-                    <i class="fa-solid fa-rotate" id="refreshIcon"></i>
+                <a href="./battles" class="ui-nav-tab">
+                    <i class="fa-solid fa-crosshairs text-[11px] text-purple-400"></i>
+                    <span>Снайпер Битв</span>
+                </a>
+                <button type="button" onclick="switchClanView('report')" id="navTabReport" class="ui-nav-tab">
+                    <i class="fa-solid fa-chart-column text-[11px]"></i>
+                    <span>Звіт</span>
+                </button>
+            </nav>
+
+            <!-- Right Actions -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="loadClanData(true)" class="ui-btn h-8 px-2.5 rounded-lg text-xs" title="Оновити дані">
+                    <i class="fa-solid fa-rotate text-xs" id="refreshIcon"></i>
+                    <span class="hidden sm:inline">Оновити</span>
+                </button>
+                <button type="button" onclick="toggleTheme()" class="ui-btn w-8 h-8 rounded-lg" title="Перемкнути тему (Dark / Light)" aria-label="Перемкнути тему">
+                    <i data-theme-icon class="fa-solid fa-sun text-xs text-amber-400"></i>
                 </button>
             </div>
         </div>
     </header>
 
-    <!-- Main Container -->
-    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 space-y-3 sm:space-y-4">
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 pb-24 md:pb-8 space-y-3">
 
-        <!-- Compact Clan Hero Banner -->
-        <section class="glass-panel rounded-2xl p-3 sm:p-4 border border-bordercolor shadow-xl relative overflow-hidden">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 relative z-10">
-                <!-- Clan Branding -->
-                <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-gradient-to-br from-indigo-950 to-cardbg border border-indigo-500/40 p-1 flex items-center justify-center shrink-0 shadow-lg overflow-hidden">
-                        <img id="clanAvatar" src="https://media.warera.io/avatars/mu/mu-69af3162a583a3b5f9941e71-1790698677633-kmc5qgys.png" alt="MU Logo" class="w-full h-full object-cover rounded-lg" onerror="this.src=''; this.parentElement.innerHTML='<i class=\'fa-solid fa-shield text-xl text-indigo-400\'></i>';">
+        <!-- ==================== VIEW 1: ШТАБ (HQ) ==================== -->
+        <div id="hqView" class="space-y-3">
+
+            <!-- Compact KPI Strip (Above the Fold) -->
+            <section class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                        <span>Залп 02:00</span>
+                        <i class="fa-solid fa-crosshairs text-[10px] text-ui-muted"></i>
                     </div>
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <h1 id="clanName" class="text-lg sm:text-xl font-black text-white tracking-tight truncate">
-                                <span class="inline-block w-36 h-5 bg-gray-800 rounded animate-pulse align-middle"></span>
-                            </h1>
-                            <span id="clanTierBadge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-950 text-blue-300 border border-blue-700/60 uppercase">Platinum</span>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-950 text-purple-300 border border-purple-700/60" id="clanRankBadge">Ранг #--</span>
-                        </div>
-                        <div class="text-[11px] text-gray-400 flex items-center gap-2 sm:gap-3 mt-1 flex-wrap">
-                            <span id="clanUpgrades"><i class="fa-solid fa-landmark text-gray-400 mr-1"></i>Штаб: -- рів. · Казарми: -- рів.</span>
-                            <span class="hidden sm:inline">·</span>
-                            <span id="clanWealth"><i class="fa-solid fa-coins text-gray-400 mr-1"></i>Казна: -- Coins</span>
-                        </div>
+                    <div id="statClanSalvo" class="text-sm sm:text-base font-bold tabular-nums mt-0.5">—</div>
+                </div>
+
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                        <span>В руках</span>
+                        <i class="fa-solid fa-fire text-[10px] text-red-400"></i>
                     </div>
+                    <div id="statInstantSalvo" class="text-sm sm:text-base font-bold text-red-400 tabular-nums mt-0.5">—</div>
                 </div>
 
-                <!-- Live Salvo Highlight Card -->
-                <div class="bg-darkbg/70 p-2.5 sm:p-3 rounded-xl border border-bordercolor shrink-0 w-full lg:w-auto">
-                    <div class="flex items-center justify-between gap-2 mb-1.5">
-                        <div class="flex items-center gap-1.5">
-                            <i class="fa-solid fa-crosshairs text-rose-400 text-xs"></i>
-                            <span class="text-[10px] font-bold uppercase tracking-wider text-gray-300">Залп клану до 02:00</span>
-                            <i class="fa-solid fa-circle-question text-gray-500 hover:text-gray-300 cursor-help text-xs" title="Доступний залп клану до 02:00 за Києвом: залишок активних таблеток (в руках + реген) + готові пити + ті, чий дебаф спаде до 02:00."></i>
-                        </div>
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                        <span>Реген</span>
+                        <i class="fa-regular fa-hourglass-half text-[10px] text-amber-400"></i>
                     </div>
+                    <div id="statRegenSalvo" class="text-sm sm:text-base font-bold text-amber-400 tabular-nums mt-0.5">—</div>
+                </div>
 
-                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                        <div class="bg-cardbg/90 border border-bordercolor rounded-lg px-2 py-1 text-center">
-                            <span class="text-[9px] text-gray-400 font-bold uppercase block">Залп до 02:00</span>
-                            <b id="statClanSalvo" class="text-white font-bold font-mono text-xs">--</b>
-                        </div>
-                        <div class="bg-cardbg/90 border border-rose-500/30 rounded-lg px-2 py-1 text-center">
-                            <span class="text-[9px] text-rose-300/90 font-bold uppercase flex items-center justify-center gap-1"><i class="fa-solid fa-fire text-[9px]"></i><span id="labelInstantSalvo">В руках</span></span>
-                            <b id="statInstantSalvo" class="text-rose-400 font-bold font-mono text-xs">--</b>
-                        </div>
-                        <div class="bg-cardbg/90 border border-amber-500/30 rounded-lg px-2 py-1 text-center">
-                            <span class="text-[9px] text-amber-300/90 font-bold uppercase flex items-center justify-center gap-1"><i class="fa-regular fa-hourglass-half text-[9px]"></i><span id="labelRegenSalvo">Реген</span></span>
-                            <b id="statRegenSalvo" class="text-amber-400 font-bold font-mono text-xs">--</b>
-                        </div>
-                        <div class="bg-cardbg/90 border border-blue-500/30 rounded-lg px-1.5 py-1 text-center" id="readySalvoContainer">
-                            <span class="text-[9px] text-blue-300/90 font-bold uppercase flex items-center justify-center gap-1 truncate"><i class="fa-solid fa-capsules text-[9px]"></i><span id="labelReadySalvo">Готові</span> (<span id="statReadyCount">0</span>)</span>
-                            <b id="statReadySalvo" class="text-blue-400 font-bold font-mono text-xs">--</b>
-                        </div>
-                        <div class="bg-cardbg/90 border border-emerald-500/30 rounded-lg px-2 py-1 text-center">
-                            <span class="text-[9px] text-emerald-300/90 font-bold uppercase block">Сьогодні</span>
-                            <b id="statClanToday" class="text-emerald-400 font-bold font-mono text-xs">--</b>
-                        </div>
-                        <div class="bg-cardbg/90 border border-indigo-500/30 rounded-lg px-2 py-1 text-center">
-                            <span class="text-[9px] text-indigo-300/90 font-bold uppercase block">Вчора</span>
-                            <b id="statClanYesterday" class="text-indigo-300 font-bold font-mono text-xs">--</b>
-                        </div>
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider flex items-center justify-between">
+                        <span>Готові (<span id="statReadyCount" class="tabular-nums">0</span>)</span>
+                        <i class="fa-solid fa-capsules text-[10px] text-emerald-400"></i>
                     </div>
+                    <div id="statReadySalvo" class="text-sm sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">—</div>
                 </div>
-            </div>
-        </section>
 
-        <!-- 4 Clickable KPI Filter Cards -->
-        <section class="grid grid-cols-2 md:grid-cols-4 gap-2">
-            <button type="button" onclick="toggleKpiFilter('WAR')" id="kpiCardWAR" class="kpi-filter-card text-left glass-panel px-3 py-2 rounded-xl border border-bordercolor shadow-sm hover:border-emerald-500/50 transition-all cursor-pointer">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
-                    <span>Бойові білди (War)</span>
-                    <i class="fa-solid fa-khanda text-gray-400 text-xs"></i>
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider">Сьогодні</div>
+                    <div id="statClanToday" class="text-sm sm:text-base font-bold text-emerald-400 tabular-nums mt-0.5">—</div>
                 </div>
-                <div class="flex items-baseline justify-between mt-0.5">
-                    <span class="text-sm sm:text-base font-extrabold text-emerald-400" id="statWarCount">--</span>
-                    <span class="text-[10px] text-gray-400 truncate max-w-[130px]" id="statWarSub">-- бійців</span>
-                </div>
-            </button>
 
-            <button type="button" onclick="toggleKpiFilter('PILL_ACTIVE')" id="kpiCardPILL_ACTIVE" class="kpi-filter-card text-left glass-panel px-3 py-2 rounded-xl border border-bordercolor shadow-sm hover:border-purple-500/50 transition-all cursor-pointer">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
-                    <span>Під таблеткою (+60%)</span>
-                    <i class="fa-solid fa-capsules text-gray-400 text-xs"></i>
+                <div class="ui-card rounded-lg px-2.5 py-2">
+                    <div class="text-[10px] font-medium text-ui-muted uppercase tracking-wider">Вчора</div>
+                    <div id="statClanYesterday" class="text-sm sm:text-base font-bold text-ui-secondary tabular-nums mt-0.5">—</div>
                 </div>
-                <div class="flex items-baseline justify-between mt-0.5">
-                    <span class="text-sm sm:text-base font-extrabold text-purple-300" id="statPillActive">--</span>
-                    <span class="text-[10px] text-gray-400 truncate max-w-[130px]" id="statPillSub">-- готові</span>
-                </div>
-            </button>
+            </section>
 
-            <button type="button" onclick="toggleKpiFilter('ECO')" id="kpiCardECO" class="kpi-filter-card text-left glass-panel px-3 py-2 rounded-xl border border-bordercolor shadow-sm hover:border-amber-500/50 transition-all cursor-pointer">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
-                    <span>Еко-тил & Гібриди</span>
-                    <i class="fa-solid fa-tractor text-gray-400 text-xs"></i>
-                </div>
-                <div class="flex items-baseline justify-between mt-0.5">
-                    <span class="text-sm sm:text-base font-extrabold text-amber-300" id="statEcoCount">--</span>
-                    <span class="text-[10px] text-gray-400 truncate max-w-[130px]" id="statEcoSub">-- еко · -- гібрид</span>
-                </div>
-            </button>
-
-            <button type="button" onclick="toggleKpiFilter('AFK')" id="kpiCardAFK" class="kpi-filter-card text-left glass-panel px-3 py-2 rounded-xl border border-bordercolor shadow-sm hover:border-blue-500/50 transition-all cursor-pointer">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
-                    <span>Детектор онлайну</span>
-                    <i class="fa-regular fa-clock text-gray-400 text-xs"></i>
-                </div>
-                <div class="flex items-baseline justify-between mt-0.5">
-                    <span class="text-sm sm:text-base font-extrabold text-blue-400" id="statOnlineCount">--</span>
-                    <span class="text-[10px] text-gray-400 truncate max-w-[130px]" id="statAfkSub">-- інактив (>24г)</span>
-                </div>
-            </button>
-        </section>
-
-        <!-- Sticky Compact Battle Buff & Controls Bar -->
-        <section class="sticky top-[49px] sm:top-[57px] z-30 glass-panel rounded-xl border border-bordercolor p-2.5 sm:p-3 shadow-lg space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <!-- Compact Battle Buff Control -->
-                <div class="flex items-center gap-2 flex-wrap">
-                    <div class="flex items-center gap-1.5">
-                        <i class="fa-solid fa-fire text-amber-400 text-xs"></i>
-                        <span class="text-xs font-bold text-gray-200">Бойовий баф:</span>
-                        <i class="fa-solid fa-circle-question text-gray-500 hover:text-gray-300 cursor-help text-xs" title="Вкажіть % сумарного бонусу битви (Альянс + Наказ + Штаб + Бункер). Усі розрахунки залпу нижче адаптуються миттєво з урахуванням таблетки (+60% атаки) та зливу HP і їжі."></i>
+            <!-- Collapsed-by-default Clan Details Accordion -->
+            <details class="ui-surface rounded-lg group">
+                <summary class="px-3 py-2 cursor-pointer select-none flex items-center justify-between text-xs font-medium text-ui-secondary hover:text-ui-primary transition-colors">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i class="fa-solid fa-circle-info text-[11px] text-ui-muted"></i>
+                        <span class="font-semibold text-ui-primary" id="clanName">Black Mace</span>
+                        <span>·</span>
+                        <span id="clanTierBadge" class="px-1.5 py-0.5 rounded bg-ui-muted text-[10px] font-semibold uppercase">PLATINUM</span>
+                        <span id="clanRankBadge" class="text-[10px] tabular-nums text-ui-muted">Ранг #--</span>
                     </div>
-                    <div class="flex items-center bg-darkbg border border-amber-500/50 rounded-lg px-2 py-1">
-                        <input type="number" id="battleBonusInput" value="84" min="0" max="300" step="1" oninput="updateCustomBattleBonus(this.value)" class="w-12 bg-transparent text-center text-sm font-black text-amber-400 font-mono focus:outline-none">
-                        <span class="text-xs text-amber-400 font-bold font-mono">%</span>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span class="hidden sm:inline text-[11px] text-ui-muted">Деталі клану</span>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-ui-muted group-open:rotate-180 transition-transform"></i>
                     </div>
-                    <div class="flex items-center gap-1">
-                        <button type="button" onclick="setBattleBonus(50)" id="topBonusBtn_50" class="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 border border-bordercolor text-[11px] font-mono text-gray-300 transition">50%</button>
-                        <button type="button" onclick="setBattleBonus(65)" id="topBonusBtn_65" class="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 border border-bordercolor text-[11px] font-mono text-gray-300 transition">65%</button>
-                        <button type="button" onclick="setBattleBonus(84)" id="topBonusBtn_84" class="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 border border-bordercolor text-[11px] font-mono text-gray-300 transition">84%</button>
-                        <button type="button" onclick="setBattleBonus(100)" id="topBonusBtn_100" class="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 border border-bordercolor text-[11px] font-mono text-gray-300 transition">100%</button>
-                    </div>
-                </div>
+                </summary>
 
-                <!-- Search, Sort & View Switcher -->
-                <div class="flex items-center gap-2 flex-1 sm:flex-initial justify-end flex-wrap">
-                    <div class="relative flex-1 sm:w-44 min-w-[140px]">
-                        <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-gray-400 text-[11px]"></i>
-                        <input type="text" id="memberSearchInput" oninput="renderMembersTable()" placeholder="Пошук бійця..." class="w-full bg-darkbg border border-bordercolor rounded-lg pl-7 pr-2.5 py-1 text-xs text-white focus:outline-none focus:border-blue-500 transition-colors">
+                <div class="px-3 pb-3 pt-2 border-t border-ui space-y-2.5">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ui-secondary">
+                        <span id="clanUpgrades"><i class="fa-solid fa-landmark text-ui-muted mr-1.5"></i>Штаб: -- рів. · Казарми: -- рів.</span>
+                        <span id="clanWealth" class="tabular-nums"><i class="fa-solid fa-coins text-amber-400 mr-1.5"></i>Казна: -- Coins</span>
                     </div>
-
-                    <div class="flex items-center gap-1 text-xs">
-                        <select id="sortSelect" onchange="changeSort(this.value)" class="bg-darkbg border border-bordercolor rounded-lg px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500 font-medium cursor-pointer">
-                            <option value="damage_fish">Залп (Риба)</option>
-                            <option value="damage">Залп (Стейки)</option>
-                            <option value="today">Урон сьогодні</option>
-                            <option value="yesterday">Урон вчора</option>
-                            <option value="pill">Статус таблетки</option>
-                            <option value="build">Білд (Вар/Еко)</option>
-                            <option value="weekly">Урон тижня</option>
-                            <option value="online">Онлайн</option>
-                            <option value="name">Ім'я бійця</option>
-                        </select>
-                        <button onclick="toggleSortOrder()" id="sortOrderBtn" class="p-1.5 rounded-lg bg-darkbg border border-bordercolor text-gray-300 hover:text-white hover:border-gray-500 transition-colors" title="Змінити порядок сортування">
-                            <i class="fa-solid fa-arrow-down-wide-short text-xs" id="sortOrderIcon"></i>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="toggleKpiFilter('WAR')" id="kpiCardWAR" class="ui-card-interactive rounded-lg px-2.5 py-2 text-left">
+                            <div class="text-[10px] text-ui-muted uppercase font-medium">Бойові (War)</div>
+                            <div class="flex items-baseline justify-between mt-0.5">
+                                <span id="statWarCount" class="text-sm font-bold text-emerald-400 tabular-nums">--</span>
+                                <span id="statWarSub" class="text-[10px] text-ui-muted tabular-nums">-- бійців</span>
+                            </div>
                         </button>
-                    </div>
-
-                    <div class="hidden md:flex items-center bg-darkbg p-0.5 rounded-lg border border-bordercolor text-xs shrink-0">
-                        <button id="viewCardsBtn" onclick="setViewMode('cards')" class="view-btn px-2 py-1 rounded-md transition-colors flex items-center gap-1 text-gray-400 hover:text-white" title="Вигляд картками">
-                            <i class="fa-solid fa-grip-vertical text-xs"></i>
+                        <button type="button" onclick="toggleKpiFilter('PILL_ACTIVE')" id="kpiCardPILL_ACTIVE" class="ui-card-interactive rounded-lg px-2.5 py-2 text-left">
+                            <div class="text-[10px] text-ui-muted uppercase font-medium">Під бафом (+60%)</div>
+                            <div class="flex items-baseline justify-between mt-0.5">
+                                <span id="statPillActive" class="text-sm font-bold text-purple-400 tabular-nums">--</span>
+                                <span id="statPillSub" class="text-[10px] text-ui-muted tabular-nums">-- готові</span>
+                            </div>
                         </button>
-                        <button id="viewTableBtn" onclick="setViewMode('table')" class="view-btn px-2 py-1 rounded-md transition-colors flex items-center gap-1 active text-white" title="Вигляд таблицею">
-                            <i class="fa-solid fa-table-list text-xs"></i>
+                        <button type="button" onclick="toggleKpiFilter('ECO')" id="kpiCardECO" class="ui-card-interactive rounded-lg px-2.5 py-2 text-left">
+                            <div class="text-[10px] text-ui-muted uppercase font-medium">Еко & Гібриди</div>
+                            <div class="flex items-baseline justify-between mt-0.5">
+                                <span id="statEcoCount" class="text-sm font-bold text-amber-400 tabular-nums">--</span>
+                                <span id="statEcoSub" class="text-[10px] text-ui-muted tabular-nums">-- еко · -- гіб.</span>
+                            </div>
+                        </button>
+                        <button type="button" onclick="toggleKpiFilter('AFK')" id="kpiCardAFK" class="ui-card-interactive rounded-lg px-2.5 py-2 text-left">
+                            <div class="text-[10px] text-ui-muted uppercase font-medium">Детектор онлайну</div>
+                            <div class="flex items-baseline justify-between mt-0.5">
+                                <span id="statOnlineCount" class="text-sm font-bold text-ui-primary tabular-nums">--</span>
+                                <span id="statAfkSub" class="text-[10px] text-ui-muted tabular-nums">-- інактив</span>
+                            </div>
                         </button>
                     </div>
                 </div>
+            </details>
+
+            <!-- Controls Bar: Battle Buff + Search + Sort + View Mode + Scrollable Filter Chips -->
+            <section class="ui-card rounded-lg p-2.5 sm:p-3 space-y-2.5">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                    <!-- Battle Buff Quick-Selector -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <span class="text-xs font-medium text-ui-secondary shrink-0 flex items-center gap-1">
+                            <i class="fa-solid fa-fire text-amber-400 text-[11px]"></i> Баф:
+                        </span>
+                        <div class="flex items-center ui-input rounded-md px-2 h-7 shrink-0">
+                            <input type="number" id="battleBonusInput" value="84" min="0" max="300" step="1" oninput="updateCustomBattleBonus(this.value)" class="w-10 bg-transparent text-center text-xs font-bold text-amber-400 tabular-nums focus:outline-none">
+                            <span class="text-[11px] text-amber-400 font-semibold">%</span>
+                        </div>
+                        <button type="button" onclick="setBattleBonus(50)" id="topBonusBtn_50" class="ui-chip h-7 px-2 text-[11px] tabular-nums">50%</button>
+                        <button type="button" onclick="setBattleBonus(65)" id="topBonusBtn_65" class="ui-chip h-7 px-2 text-[11px] tabular-nums">65%</button>
+                        <button type="button" onclick="setBattleBonus(80)" id="topBonusBtn_80" class="ui-chip h-7 px-2 text-[11px] tabular-nums">80%</button>
+                        <button type="button" onclick="setBattleBonus(84)" id="topBonusBtn_84" class="ui-chip h-7 px-2 text-[11px] tabular-nums">84%</button>
+                        <button type="button" onclick="setBattleBonus(100)" id="topBonusBtn_100" class="ui-chip h-7 px-2 text-[11px] tabular-nums">100%</button>
+                    </div>
+
+                    <!-- Search, Sort, View Switcher -->
+                    <div class="flex items-center gap-2 flex-1 lg:flex-initial justify-end">
+                        <div class="relative flex-1 sm:w-48 min-w-[130px]">
+                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-ui-muted text-[11px]"></i>
+                            <input type="text" id="memberSearchInput" oninput="onSearchInput(this.value)" placeholder="Пошук бійця..." class="ui-input w-full h-8 rounded-md pl-7 pr-2.5 text-xs">
+                        </div>
+
+                        <div class="flex items-center gap-1 shrink-0">
+                            <select id="sortSelect" onchange="changeSort(this.value)" class="ui-select h-8 rounded-md px-2 text-xs font-medium cursor-pointer">
+                                <option value="damage_fish">Залп (Риба)</option>
+                                <option value="damage">Залп (Стейки)</option>
+                                <option value="today">Шкода сьогодні</option>
+                                <option value="yesterday">Шкода вчора</option>
+                                <option value="pill">Статус бафу</option>
+                                <option value="build">Білд (Вар/Еко)</option>
+                                <option value="weekly">Шкода тижня</option>
+                                <option value="online">Онлайн</option>
+                                <option value="name">Ім'я бійця</option>
+                            </select>
+                            <button type="button" onclick="toggleSortOrder()" id="sortOrderBtn" class="ui-btn w-8 h-8 rounded-md" title="Змінити порядок сортування">
+                                <i class="fa-solid fa-arrow-down-wide-short text-xs" id="sortOrderIcon"></i>
+                            </button>
+                        </div>
+
+                        <div class="hidden sm:flex items-center bg-ui-surface p-0.5 rounded-md border border-ui shrink-0">
+                            <button type="button" id="viewCardsBtn" onclick="setViewMode('cards')" class="px-2 h-7 rounded text-xs text-ui-secondary hover:text-ui-primary transition-colors" title="Вигляд картками">
+                                <i class="fa-solid fa-grip"></i>
+                            </button>
+                            <button type="button" id="viewTableBtn" onclick="setViewMode('table')" class="px-2 h-7 rounded text-xs text-ui-secondary hover:text-ui-primary transition-colors" title="Компактна таблиця">
+                                <i class="fa-solid fa-table-list"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Horizontally Scrollable Filter Chips -->
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-ui text-[11px]">
+                    <button type="button" onclick="setFilter('ALL')" id="filterALL" class="ui-chip h-7 px-2.5 active">
+                        <span>Всі</span> <span id="cntAll" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('PILL_READY')" id="filterPILL_READY" class="ui-chip h-7 px-2.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                        <span>Готовий</span> <span id="cntPillReady" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('PILL_ACTIVE')" id="filterPILL_ACTIVE" class="ui-chip h-7 px-2.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-purple-400"></span>
+                        <span>Баф</span> <span id="cntPillActive" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('PILL_COOLDOWN')" id="filterPILL_COOLDOWN" class="ui-chip h-7 px-2.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>
+                        <span>Дебаф</span> <span id="cntPillCooldown" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('WAR')" id="filterWAR" class="ui-chip h-7 px-2.5">
+                        <span>Вар</span> <span id="cntWar" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('HYBRID')" id="filterHYBRID" class="ui-chip h-7 px-2.5">
+                        <span>Гібриди</span> <span id="cntHybrid" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('ECO')" id="filterECO" class="ui-chip h-7 px-2.5">
+                        <span>Еко</span> <span id="cntEco" class="tabular-nums opacity-75">0</span>
+                    </button>
+                    <button type="button" onclick="setFilter('AFK')" id="filterAFK" class="ui-chip h-7 px-2.5">
+                        <span>Інактив</span> <span id="cntAfk" class="tabular-nums opacity-75">0</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Compact Table View -->
+            <section id="clanTableSection" class="ui-card rounded-lg overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-ui-surface border-b border-ui text-ui-muted font-medium select-none text-[11px]">
+                                <th class="p-2.5 w-9 text-center">
+                                    <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)" class="rounded border-zinc-600 bg-transparent text-emerald-500 focus:ring-0 cursor-pointer" title="Вибрати всіх видимих">
+                                </th>
+                                <th class="p-2.5 cursor-pointer hover:text-ui-primary transition-colors" onclick="sortRoster('name')">Боєць <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
+                                <th class="p-2.5">HP / Голод</th>
+                                <th class="p-2.5 cursor-pointer hover:text-ui-primary transition-colors" onclick="sortRoster('pill')">Статус бафу <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
+                                <th class="p-2.5 cursor-pointer hover:text-ui-primary transition-colors text-right" onclick="sortRoster('today')">Сьогодні / Вчора <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
+                                <th class="p-2.5 cursor-pointer hover:text-ui-primary transition-colors text-right" onclick="sortRoster('damage_fish')">Залп 8г <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
+                                <th class="p-2.5 text-right w-28">Дія</th>
+                            </tr>
+                        </thead>
+                        <tbody id="clanTableBody" class="divide-y divide-ui">
+                            <tr class="animate-pulse">
+                                <td class="p-3"><div class="w-4 h-4 bg-ui-muted rounded mx-auto"></div></td>
+                                <td class="p-3"><div class="w-32 h-4 bg-ui-muted rounded"></div></td>
+                                <td class="p-3"><div class="w-24 h-3 bg-ui-muted rounded"></div></td>
+                                <td class="p-3"><div class="w-20 h-4 bg-ui-muted rounded"></div></td>
+                                <td class="p-3"><div class="w-16 h-4 bg-ui-muted rounded ml-auto"></div></td>
+                                <td class="p-3"><div class="w-16 h-4 bg-ui-muted rounded ml-auto"></div></td>
+                                <td class="p-3"><div class="w-20 h-6 bg-ui-muted rounded ml-auto"></div></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Scannable Cards View -->
+            <section id="clanCardsSection" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 hidden">
+            </section>
+        </div>
+
+        <!-- ==================== VIEW 2: ЗВІТ (REPORT) ==================== -->
+        <div id="reportView" class="hidden space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 ui-card rounded-lg p-3 sm:p-4">
+                <div>
+                    <h2 class="text-base font-bold tracking-tight">Бойовий звіт клану</h2>
+                    <p class="text-xs text-ui-secondary">7-денна динаміка шкоди та топ-бійці за внеском</p>
+                </div>
+                <button type="button" onclick="copyTelegramReport()" class="ui-btn-primary h-9 px-3.5 rounded-lg text-xs inline-flex items-center gap-2 shrink-0">
+                    <i class="fa-brands fa-telegram text-sm"></i>
+                    <span>Скопіювати звіт (Markdown)</span>
+                </button>
             </div>
 
-            <!-- Compact Status Filter Pills (Monochrome icons) -->
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-bordercolor/50 text-[11px]">
-                <button onclick="setFilter('ALL')" id="filterALL" class="tab-btn px-2.5 py-1 rounded-md active transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-users text-[10px]"></i> Всі (<span id="cntAll">0</span>)
-                </button>
-                <button onclick="setFilter('PILL_READY')" id="filterPILL_READY" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-regular fa-circle-check text-blue-400 text-[10px]"></i> Готовий (<span id="cntPillReady">0</span>)
-                </button>
-                <button onclick="setFilter('PILL_ACTIVE')" id="filterPILL_ACTIVE" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-capsules text-purple-400 text-[10px]"></i> Баф (<span id="cntPillActive">0</span>)
-                </button>
-                <button onclick="setFilter('PILL_COOLDOWN')" id="filterPILL_COOLDOWN" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-regular fa-hourglass-half text-rose-400 text-[10px]"></i> Дебаф (<span id="cntPillCooldown">0</span>)
-                </button>
-                <button onclick="setFilter('WAR')" id="filterWAR" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-khanda text-emerald-400 text-[10px]"></i> Вар (<span id="cntWar">0</span>)
-                </button>
-                <button onclick="setFilter('HYBRID')" id="filterHYBRID" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-scale-balanced text-sky-400 text-[10px]"></i> Гібриди (<span id="cntHybrid">0</span>)
-                </button>
-                <button onclick="setFilter('ECO')" id="filterECO" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-tractor text-amber-400 text-[10px]"></i> Еко (<span id="cntEco">0</span>)
-                </button>
-                <button onclick="setFilter('AFK')" id="filterAFK" class="tab-btn px-2.5 py-1 rounded-md bg-gray-800/80 text-gray-300 hover:bg-gray-700 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-moon text-gray-400 text-[10px]"></i> Інактив (<span id="cntAfk">0</span>)
-                </button>
-            </div>
-        </section>
+            <!-- 7-Day Clan Damage Bar Chart -->
+            <section class="ui-card rounded-lg p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-ui-secondary">Шкода клану за 7 днів</h3>
+                    <span id="reportWeeklyTotal" class="text-xs font-bold tabular-nums text-emerald-400">Тиждень: —</span>
+                </div>
+                <div id="reportChartContainer" class="h-44 flex items-end gap-2 sm:gap-3 pt-4 border-b border-ui pb-1">
+                    <!-- Rendered dynamically -->
+                </div>
+                <div id="reportChartLabels" class="grid grid-cols-7 gap-2 sm:gap-3 text-center text-[10px] text-ui-muted tabular-nums">
+                </div>
+            </section>
 
-        <!-- Clan Roster: Compact 5-Column Table View (+ Checkbox) -->
-        <section id="clanTableSection" class="glass-panel rounded-2xl border border-bordercolor shadow-xl overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
-                    <thead>
-                        <tr class="bg-cardbg/90 border-b border-bordercolor text-gray-400 font-semibold select-none">
-                            <th class="p-3 w-8 text-center">
-                                <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)" class="rounded border-gray-600 bg-darkbg text-blue-500 focus:ring-0 cursor-pointer" title="Вибрати всіх видимих для планування залпу">
-                            </th>
-                            <th class="p-3 cursor-pointer hover:text-white transition-colors sticky left-0 bg-[#111622] z-20 border-r border-bordercolor/60 shadow-[2px_0_5px_rgba(0,0,0,0.5)]" onclick="sortRoster('name')">Боєць · Роль · Онлайн <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
-                            <th class="p-3 cursor-pointer hover:text-white transition-colors" onclick="sortRoster('build')">Білд · 7д тренд <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
-                            <th class="p-3 cursor-pointer hover:text-white transition-colors" onclick="sortRoster('pill')">Таблетка (Cocaine) <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
-                            <th class="p-3 cursor-pointer hover:text-emerald-400 transition-colors text-right" onclick="sortRoster('today')" title="Фактичний урон за сьогодні (з 02:00) та вчора">Урон (Сьогодні / Вчора) <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
-                            <th class="p-3 cursor-pointer hover:text-white transition-colors text-right" onclick="sortRoster('damage_fish')" title="Теоретичний залп за 1 повну таблетку (8 год) та урон тижня">Залп 8г · Тиждень <i class="fa-solid fa-sort ml-1 text-[10px]"></i></th>
-                        </tr>
-                    </thead>
-                    <tbody id="clanTableBody" class="divide-y divide-bordercolor/60">
-                        <tr class="animate-pulse">
-                            <td class="p-3"><div class="w-4 h-4 bg-gray-800 rounded mx-auto"></div></td>
-                            <td class="p-3"><div class="flex items-center gap-2.5"><div class="w-8 h-8 rounded-lg bg-gray-800"></div><div class="space-y-1.5"><div class="w-28 h-3 bg-gray-800 rounded"></div><div class="w-20 h-2.5 bg-gray-800/70 rounded"></div></div></div></td>
-                            <td class="p-3"><div class="w-20 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-24 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-16 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                            <td class="p-3"><div class="w-20 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                        </tr>
-                        <tr class="animate-pulse">
-                            <td class="p-3"><div class="w-4 h-4 bg-gray-800 rounded mx-auto"></div></td>
-                            <td class="p-3"><div class="flex items-center gap-2.5"><div class="w-8 h-8 rounded-lg bg-gray-800"></div><div class="space-y-1.5"><div class="w-24 h-3 bg-gray-800 rounded"></div><div class="w-16 h-2.5 bg-gray-800/70 rounded"></div></div></div></td>
-                            <td class="p-3"><div class="w-20 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-24 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-16 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                            <td class="p-3"><div class="w-20 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                        </tr>
-                        <tr class="animate-pulse">
-                            <td class="p-3"><div class="w-4 h-4 bg-gray-800 rounded mx-auto"></div></td>
-                            <td class="p-3"><div class="flex items-center gap-2.5"><div class="w-8 h-8 rounded-lg bg-gray-800"></div><div class="space-y-1.5"><div class="w-32 h-3 bg-gray-800 rounded"></div><div class="w-20 h-2.5 bg-gray-800/70 rounded"></div></div></div></td>
-                            <td class="p-3"><div class="w-20 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-24 h-5 bg-gray-800 rounded"></div></td>
-                            <td class="p-3"><div class="w-16 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                            <td class="p-3"><div class="w-20 h-4 bg-gray-800 rounded ml-auto"></div></td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <!-- Clan Roster: Cards View (1 col on mobile, 2 cols on xl desktop) -->
-        <section id="clanCardsSection" class="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
-            <div class="glass-panel p-4 rounded-2xl border border-bordercolor animate-pulse space-y-3">
-                <div class="flex items-center justify-between"><div class="w-32 h-4 bg-gray-800 rounded"></div><div class="w-20 h-5 bg-gray-800 rounded"></div></div>
-                <div class="grid grid-cols-3 gap-2"><div class="h-10 bg-gray-800 rounded-lg"></div><div class="h-10 bg-gray-800 rounded-lg"></div><div class="h-10 bg-gray-800 rounded-lg"></div></div>
-            </div>
-            <div class="glass-panel p-4 rounded-2xl border border-bordercolor animate-pulse space-y-3">
-                <div class="flex items-center justify-between"><div class="w-28 h-4 bg-gray-800 rounded"></div><div class="w-20 h-5 bg-gray-800 rounded"></div></div>
-                <div class="grid grid-cols-3 gap-2"><div class="h-10 bg-gray-800 rounded-lg"></div><div class="h-10 bg-gray-800 rounded-lg"></div><div class="h-10 bg-gray-800 rounded-lg"></div></div>
-            </div>
-        </section>
+            <!-- Top Contributors Leaderboard -->
+            <section class="ui-card rounded-lg overflow-hidden">
+                <div class="px-4 py-3 border-b border-ui flex items-center justify-between">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-ui-secondary">Топ-бійці тижня</h3>
+                    <span class="text-[11px] text-ui-muted">Сортування: шкода за тиждень</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-ui-surface border-b border-ui text-ui-muted font-medium text-[11px]">
+                                <th class="p-2.5 w-10 text-center">#</th>
+                                <th class="p-2.5">Боєць</th>
+                                <th class="p-2.5">Білд</th>
+                                <th class="p-2.5 text-right">Сьогодні</th>
+                                <th class="p-2.5 text-right">Вчора</th>
+                                <th class="p-2.5 text-right">Тиждень</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reportLeaderboardBody" class="divide-y divide-ui"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
 
     </main>
 
-    <!-- Salvo Planner Floating Bar -->
-    <div id="salvoPlannerBar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 hidden max-w-2xl w-[94%] glass-panel border border-blue-500/60 bg-[#0d1322]/95 rounded-2xl px-4 py-3 shadow-[0_8px_30px_rgba(0,0,0,0.7)] flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-            <div class="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-bold text-xs font-mono" id="salvoSelectedCount">0</div>
-            <div>
-                <div class="text-xs font-bold text-white">Планувальник залпу</div>
-                <div class="text-[11px] text-gray-300 font-mono">
-                    Залп 8г: <b id="salvoSelectedFish" class="text-sky-400">0</b> · В руках: <b id="salvoSelectedInstant" class="text-rose-400">0</b>
+    <!-- Floating Bulk Action Bar -->
+    <div id="salvoPlannerBar" class="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 hidden max-w-xl w-[94%] ui-card border-emerald-500/40 rounded-xl px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <span id="salvoSelectedCount" class="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold text-xs tabular-nums shrink-0">0</span>
+            <div class="min-w-0">
+                <div class="text-xs font-semibold truncate">Вибрано бійців</div>
+                <div class="text-[11px] text-ui-secondary tabular-nums truncate">
+                    Залп 8г: <b id="salvoSelectedFish" class="text-ui-primary">0</b> · В руках: <b id="salvoSelectedInstant" class="text-red-400">0</b>
                 </div>
             </div>
         </div>
-        <div class="flex items-center gap-2">
-            <button type="button" onclick="copySelectedSalvoPing()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition">
-                <i class="fa-solid fa-paper-plane text-[11px]"></i> Скопіювати пінг
+        <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="copySelectedSalvoPing()" class="ui-btn-primary h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-at text-[11px]"></i>
+                <span class="hidden sm:inline">Копіювати пінг</span>
+                <span class="sm:hidden">Пінг</span>
             </button>
-            <button type="button" onclick="clearSelectedMembers()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-medium border border-bordercolor transition">
+            <button type="button" onclick="clearSelectedMembers()" class="ui-btn h-8 px-2.5 rounded-lg text-xs">
                 Скинути
             </button>
         </div>
     </div>
 
-    <!-- Footer -->
-    <footer class="border-t border-bordercolor bg-darkbg/90 py-4 px-6 text-center text-xs text-gray-500">
-        WarEra Clan Combat Intelligence · Black Mace · Дані синхронізовано з грою
-    </footer>
+    <!-- Mobile Bottom Tab Bar (< 768px) -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 ui-bottom-nav grid grid-cols-3" aria-label="Мобільна навігація">
+        <button type="button" onclick="switchClanView('hq')" id="mobileTabHQ" class="ui-mobile-tab active">
+            <i class="fa-solid fa-shield-halved text-sm"></i>
+            <span>Штаб</span>
+        </button>
+        <a href="./battles" class="ui-mobile-tab">
+            <i class="fa-solid fa-crosshairs text-sm text-purple-400"></i>
+            <span>Снайпер</span>
+        </a>
+        <button type="button" onclick="switchClanView('report')" id="mobileTabReport" class="ui-mobile-tab">
+            <i class="fa-solid fa-chart-column text-sm"></i>
+            <span>Звіт</span>
+        </button>
+    </nav>
 
     <!-- Toast Notification -->
-    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2"></div>
+    <div id="toast" class="fixed bottom-20 md:bottom-5 right-4 z-50 transform translate-y-20 opacity-0 transition-all duration-300 px-3.5 py-2.5 rounded-lg shadow-xl text-xs font-medium flex items-center gap-2 pointer-events-none"></div>
 
-    <!-- INCLUDE: common_utils.js -->
+    <!-- ================= UNIFIED CALCULATOR SHEET / MOBILE DRAWER ================= -->
+    <div id="targetCalcModal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-end md:items-stretch md:justify-end overscroll-contain" onclick="if (event.target === this) closeTargetCalculator()">
+        <div class="ui-sheet-panel w-full md:max-w-2xl lg:max-w-3xl h-[94dvh] md:h-full flex flex-col rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-ui shadow-2xl overflow-hidden">
 
-    <!-- INCLUDE: clan_app.js -->
-
-    <!-- ================= TARGET DAMAGE & GEAR CALCULATOR MODAL ================= -->
-    <div id="targetCalcModal" class="fixed inset-0 h-[100dvh] sm:h-auto z-50 flex items-center justify-center p-0 sm:p-4 bg-[#0b0f19] sm:bg-black/80 sm:backdrop-blur-md overscroll-contain hidden transition-all duration-200" onclick="if (event.target === this) closeTargetCalculator()">
-        <div class="glass-panel w-full max-w-6xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl border-0 sm:border border-blue-500/40 shadow-[0_0_50px_rgba(59,130,246,0.2)] overflow-hidden bg-[#0e131f] sm:bg-[#0e131f]/95 animate-fadeIn">
-            <!-- Modal Header -->
-            <div class="px-4 sm:px-5 py-3 border-b border-bordercolor flex items-center justify-between bg-cardbg/90 shrink-0">
+            <!-- Sheet Header -->
+            <div class="px-4 py-3 border-b border-ui bg-ui-card flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <img id="calcUserAvatar" src="" class="w-9 h-9 rounded-full border border-blue-500/50 bg-darkbg object-cover shrink-0" onerror="this.src='https://media.warera.io/images/itemsv2/sniper.png'">
+                    <img id="calcUserAvatar" src="" class="w-9 h-9 rounded-lg border border-ui bg-ui-muted object-cover shrink-0" onerror="this.src='https://media.warera.io/images/itemsv2/sniper.png'">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <span id="calcUserName" class="font-bold text-white text-sm sm:text-base truncate">Боєць</span>
-                            <span id="calcUserLevel" class="text-[11px] px-1.5 py-0.5 rounded bg-gray-800 text-yellow-400 border border-bordercolor font-mono">Lv.0</span>
-                            <span id="calcUserRank" class="text-[11px] text-gray-400 font-mono">Ранг 0</span>
-                            <span id="calcPrestigeBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/50 font-mono">Mastery 0</span>
-                            <span id="calcModeBadge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-200 border border-purple-500/60 font-bold">🔮 План (На завтра)</span>
+                            <span id="calcUserName" class="font-bold text-sm truncate">Боєць</span>
+                            <span id="calcUserLevel" class="text-[10px] px-1.5 py-0.5 rounded bg-ui-muted text-ui-secondary tabular-nums font-medium">Lv.0</span>
+                            <span id="calcUserRank" class="text-[10px] text-ui-muted tabular-nums">Ранг 0</span>
+                            <span id="calcPrestigeBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20 tabular-nums">MP 0</span>
                         </div>
-                        <div class="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5 flex-wrap">
-                            <span id="calcPillBadge" class="px-1.5 py-0.2 rounded text-[10px] border">Таблетка</span>
-                            <span>•</span>
-                            <span id="calcHungerBadge">Голод: 0/0</span>
-                            <span>•</span>
+                        <div class="text-[11px] text-ui-secondary flex items-center gap-2 mt-0.5 flex-wrap tabular-nums">
+                            <span id="calcPillBadge">Баф</span>
+                            <span>·</span>
                             <span id="calcHealthBadge">HP: 0/0</span>
+                            <span>·</span>
+                            <span id="calcHungerBadge">Голод: 0/0</span>
                         </div>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <button type="button" id="btnCheckEquippedHeader" onclick="toggleCheckEquippedSet()" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-950/70 hover:bg-sky-900/90 text-sky-200 border border-sky-500/40 font-bold text-[11px] sm:text-xs flex items-center gap-1.5 transition-all shadow-sm active:scale-95" title="Порахувати максимальний урон із тим сетом, що зараз надіто на бійцеві">
-                        <span>🛡️</span>
-                        <span class="hidden sm:inline">Перевірити мій сет</span>
-                        <span class="sm:hidden">Мій сет</span>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <!-- Segmented Switcher: Зараз | План -->
+                    <div class="flex items-center bg-ui-app p-0.5 rounded-lg border border-ui text-[11px]" role="tablist">
+                        <button type="button" id="calcModeBtn_realtime" onclick="switchCalcMode('realtime')" class="px-2.5 py-1 rounded-md font-semibold transition-colors bg-ui-muted text-ui-primary">Зараз</button>
+                        <button type="button" id="calcModeBtn_theoretical" onclick="switchCalcMode('theoretical')" class="px-2.5 py-1 rounded-md font-medium transition-colors text-ui-muted hover:text-ui-primary">План</button>
+                    </div>
+                    <button type="button" id="btnCheckEquippedHeader" onclick="toggleCheckEquippedSet()" class="ui-btn h-8 px-2 rounded-lg text-[11px]" title="Перевірити поточний одягнений сет">
+                        <i class="fa-solid fa-shield-halved text-[11px]"></i>
+                        <span class="hidden sm:inline">Мій сет</span>
                     </button>
-                    <button onclick="closeTargetCalculator()" class="w-9 h-9 rounded-lg bg-gray-800/80 hover:bg-gray-700 text-gray-400 hover:text-white flex items-center justify-center transition-colors shrink-0">
+                    <button type="button" onclick="closeTargetCalculator()" class="ui-btn w-8 h-8 rounded-lg" aria-label="Закрити">
                         <i class="fa-solid fa-xmark text-sm"></i>
                     </button>
                 </div>
             </div>
 
-            <!-- Mobile Tabs Bar (< 1024px) -->
-            <div class="lg:hidden grid grid-cols-2 border-b border-bordercolor bg-cardbg/70 shrink-0 text-xs font-bold">
-                <button type="button" id="calcTabBtn_build" onclick="setCalcMobileTab('build')" class="py-2.5 px-3 text-white border-b-2 border-blue-500 bg-blue-600/10 flex items-center justify-center gap-1.5 transition">
-                    <i class="fa-solid fa-shield-halved text-blue-400 text-[11px]"></i>
-                    <span>Білд і слоти</span>
-                    <span id="calcMobileBudgetBadge" class="text-[10px] font-mono text-emerald-400 font-bold"></span>
-                </button>
-                <button type="button" id="calcTabBtn_settings" onclick="setCalcMobileTab('settings')" class="py-2.5 px-3 text-gray-400 border-b-2 border-transparent flex items-center justify-center gap-1.5 transition">
-                    <i class="fa-solid fa-sliders text-[11px]"></i>
-                    <span>Налаштування</span>
-                </button>
+            <!-- Sticky Result Banner (Always visible while scrolling parameters) -->
+            <div id="calcOptimalCard" class="px-4 py-2.5 border-b border-ui bg-ui-surface shrink-0">
+                <div class="text-xs text-ui-muted">Завантаження розрахунку...</div>
             </div>
 
-            <!-- Modal Content (2-Column Desktop Layout, Tabbed on Mobile) -->
-            <div class="flex-1 p-3 sm:p-5 overflow-y-auto overscroll-y-contain text-xs text-gray-300">
-                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                    <!-- LEFT COLUMN: Controls -->
-                    <div id="calcLeftCol" class="hidden lg:block lg:col-span-5 space-y-3 bg-cardbg/60 p-3.5 sm:p-4 rounded-xl border border-bordercolor/80">
-                        <!-- 0. Theoretical Resources (Only in 'theoretical' mode) -->
-                        <div id="calcTheoreticalResourcesBox" class="hidden space-y-2 p-3 rounded-xl bg-purple-950/30 border border-purple-500/40">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-purple-200 text-[11px] font-bold uppercase flex items-center gap-1.5">
-                                    <span>🔮</span> Ресурси для симуляції
-                                </span>
-                                <span class="text-[10px] text-purple-300/80 font-mono">8 год • нова таблетка</span>
+            <!-- Scrollable Sheet Body -->
+            <div class="flex-1 overflow-y-auto overscroll-y-contain p-4 space-y-4 text-xs">
+
+                <!-- Simulated Resources (Only in 'План' / theoretical mode) -->
+                <div id="calcTheoreticalResourcesBox" class="hidden p-3 rounded-lg bg-purple-500/5 border border-purple-500/25 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold text-purple-400">Симуляція ресурсів (нова пігулка 8 год)</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="text-[10px] font-medium text-ui-secondary uppercase">HP</label>
+                                <button type="button" onclick="setCalcMaxHealth()" class="px-1.5 py-0.5 rounded bg-ui-muted hover:bg-ui-hover text-[10px] font-medium tabular-nums">Max</button>
                             </div>
-                            <div class="grid grid-cols-2 gap-2.5">
-                                <div>
-                                    <div class="flex items-center justify-between mb-1">
-                                        <label class="text-rose-300 text-[10px] font-bold uppercase">❤️ HP</label>
-                                        <button type="button" onclick="setCalcMaxHealth()" class="px-1.5 py-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-200 border border-rose-700/50 text-[9px] font-mono font-bold">Max</button>
-                                    </div>
-                                    <input type="number" id="calcHealthInput" min="0" step="1" class="w-full bg-darkbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-rose-200 font-mono text-xs font-bold focus:outline-none focus:border-purple-400" oninput="onCalcHealthInput(this.value)">
-                                </div>
-                                <div>
-                                    <div class="flex items-center justify-between mb-1">
-                                        <label class="text-amber-300 text-[10px] font-bold uppercase">🥪 Голод</label>
-                                        <button type="button" onclick="setCalcMaxHunger()" class="px-1.5 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900 text-amber-200 border border-amber-700/50 text-[9px] font-mono font-bold">Max</button>
-                                    </div>
-                                    <input type="number" id="calcHungerInput" min="0" step="0.5" class="w-full bg-darkbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-amber-200 font-mono text-xs font-bold focus:outline-none focus:border-purple-400" oninput="onCalcHungerInput(this.value)">
-                                </div>
-                            </div>
-                            <div class="text-[10px] text-gray-400">Сьогоднішній урон та поточна таблетка ігноруються.</div>
+                            <input type="number" id="calcHealthInput" min="0" step="1" class="ui-input w-full h-8 rounded-md px-2 text-center font-semibold tabular-nums" oninput="onCalcHealthInput(this.value)">
                         </div>
-
-                        <!-- 1. Target Damage + Quick Chips -->
-                        <div class="space-y-1.5">
-                            <label class="text-gray-400 text-[11px] font-bold uppercase block">Бажаний урон</label>
-                            <div class="relative">
-                                <input type="text" inputmode="decimal" id="calcTargetInput" class="w-full bg-darkbg border border-bordercolor rounded-xl px-3 py-2 text-white font-mono text-sm font-bold focus:outline-none focus:border-blue-400" placeholder="2" oninput="onCalcTargetInput(this.value)">
-                                <span class="absolute right-3 top-2 text-gray-400 font-mono text-xs font-bold">M</span>
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="text-[10px] font-medium text-ui-secondary uppercase">Голод</label>
+                                <button type="button" onclick="setCalcMaxHunger()" class="px-1.5 py-0.5 rounded bg-ui-muted hover:bg-ui-hover text-[10px] font-medium tabular-nums">Max</button>
                             </div>
-                            <div id="calcTargetHint" class="text-[10px] font-mono text-emerald-400/90 font-semibold">= 2 000 000 урону</div>
-                            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-                                <button type="button" onclick="setCalcTarget(0.5)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">0.5M</button>
-                                <button type="button" onclick="setCalcTarget(1)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">1M</button>
-                                <button type="button" onclick="setCalcTarget(2)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">2M</button>
-                                <button type="button" onclick="setCalcTarget(3.4)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">3.4M</button>
-                                <button type="button" onclick="setCalcTarget(4)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">4M</button>
-                                <button type="button" onclick="setCalcTarget(6)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">6M</button>
-                                <button type="button" onclick="setCalcTarget(10)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">10M</button>
-                                <button type="button" onclick="setCalcTarget(20)" class="px-2 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor shrink-0">20M</button>
-                            </div>
+                            <input type="number" id="calcHungerInput" min="0" step="0.5" class="ui-input w-full h-8 rounded-md px-2 text-center font-semibold tabular-nums" oninput="onCalcHungerInput(this.value)">
                         </div>
+                    </div>
+                </div>
 
-                        <!-- 2. Battle Bonus + 4 Presets -->
-                        <div class="space-y-1.5 pt-2 border-t border-bordercolor/40">
-                            <label class="text-gray-400 text-[11px] font-bold uppercase block">Бонус битви</label>
-                            <div class="flex items-center gap-2">
-                                <div class="relative w-24 shrink-0">
-                                    <input type="number" id="calcBonusInput" min="0" max="300" step="1" class="w-full bg-darkbg border border-bordercolor rounded-xl px-2.5 py-1.5 text-center text-amber-300 font-mono text-sm font-bold focus:outline-none focus:border-blue-400" placeholder="84" oninput="onCalcBonusInput(this.value)">
-                                    <span class="absolute right-2.5 top-2 text-gray-400 font-mono text-xs font-bold">%</span>
-                                </div>
-                                <div class="flex items-center gap-1 flex-wrap">
-                                    <button type="button" id="bonusPresetBtn_50" onclick="setCalcBonus(50)" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor">50%</button>
-                                    <button type="button" id="bonusPresetBtn_65" onclick="setCalcBonus(65)" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor">65%</button>
-                                    <button type="button" id="bonusPresetBtn_84" onclick="setCalcBonus(84)" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor">84%</button>
-                                    <button type="button" id="bonusPresetBtn_100" onclick="setCalcBonus(100)" class="px-2 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 font-mono text-[11px] border border-bordercolor">100%</button>
-                                </div>
-                            </div>
+                <!-- Parameters Section -->
+                <div class="ui-card rounded-lg p-3 space-y-3">
+                    <!-- Target Damage + Presets -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <label class="text-[11px] font-medium text-ui-secondary uppercase">Бажана шкода</label>
+                            <span id="calcTargetHint" class="text-[11px] font-medium text-emerald-400 tabular-nums">= 2 000 000 шкоди</span>
                         </div>
-
-                        <!-- 3. Selectors: Weapon, Food, Ammo -->
-                        <div class="space-y-2 pt-2 border-t border-bordercolor/40">
-                            <div class="flex items-center gap-1 flex-wrap" id="calcWeaponSelector">
-                                <span class="text-gray-400 text-[10px] uppercase font-bold w-14">Зброя:</span>
-                                <button type="button" onclick="setCalcWeapon('auto')" id="weaponBtn_auto" class="px-2 py-1 rounded-lg bg-blue-600 text-white font-mono text-[10px] border border-blue-400 font-bold">Авто</button>
-                                <button type="button" onclick="setCalcWeapon('sniper')" id="weaponBtn_sniper" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700">Снайперка</button>
-                                <button type="button" onclick="setCalcWeapon('tank')" id="weaponBtn_tank" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700">Танк</button>
-                                <button type="button" onclick="setCalcWeapon('rifle')" id="weaponBtn_rifle" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700">Гвинтівка</button>
-                            </div>
-
-                            <div class="flex items-center gap-1 flex-wrap" id="calcFoodSelector">
-                                <span class="text-gray-400 text-[10px] uppercase font-bold w-14">Їжа:</span>
-                                <button type="button" onclick="setCalcFood('auto')" id="foodBtn_auto" class="px-2 py-1 rounded-lg bg-blue-600 text-white font-mono text-[10px] border border-blue-400 font-bold">Авто</button>
-                                <button type="button" onclick="setCalcFood('steak')" id="foodBtn_steak" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700">Стейки</button>
-                                <button type="button" onclick="setCalcFood('cookedFish')" id="foodBtn_cookedFish" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor hover:bg-gray-700">Риба</button>
-                            </div>
-
-                            <div class="flex items-center gap-1 flex-wrap" id="calcAmmoSelector">
-                                <span class="text-gray-400 text-[10px] uppercase font-bold w-14">Патрони:</span>
-                                <button type="button" onclick="setCalcAmmo('auto')" id="ammoBtn_auto" class="px-2 py-1 rounded-lg bg-blue-600 text-white font-mono text-[10px] border border-blue-400 font-bold">Авто</button>
-                                <button type="button" onclick="setCalcAmmo('lightAmmo')" id="ammoBtn_lightAmmo" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor">+10%</button>
-                                <button type="button" onclick="setCalcAmmo('ammo')" id="ammoBtn_ammo" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor">+20%</button>
-                                <button type="button" onclick="setCalcAmmo('heavyAmmo')" id="ammoBtn_heavyAmmo" class="px-2 py-1 rounded-lg bg-gray-800 text-gray-300 font-mono text-[10px] border border-bordercolor">+40%</button>
-                            </div>
+                        <div class="relative">
+                            <input type="text" inputmode="decimal" id="calcTargetInput" class="ui-input w-full h-9 rounded-md px-3 pr-8 text-sm font-bold tabular-nums" placeholder="2" oninput="onCalcTargetInput(this.value)">
+                            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-ui-muted text-xs font-bold">M</span>
                         </div>
-
-                        <!-- 4. Collapsible Manual Override for Rank & Mastery -->
-                        <details class="bg-darkbg/60 rounded-lg border border-bordercolor/60 p-2.5">
-                            <summary class="cursor-pointer text-[11px] font-semibold text-gray-400 hover:text-white flex items-center justify-between select-none">
-                                <span class="flex items-center gap-1.5"><i class="fa-solid fa-sliders text-[10px]"></i> Ручне коригування (Ранг / Mastery)</span>
-                                <span class="text-[10px] text-emerald-400 font-mono">✓ з гри</span>
-                            </summary>
-                            <div class="grid grid-cols-2 gap-3 pt-2.5 mt-2 border-t border-bordercolor/40">
-                                <div>
-                                    <div class="flex items-center justify-between gap-1 mb-1">
-                                        <label class="text-gray-400 text-[10px] font-bold uppercase">Ранг бонус</label>
-                                        <span id="calcRankAutoLabel" class="text-[9px] text-emerald-400 font-mono">✓ з гри</span>
-                                    </div>
-                                    <div class="relative">
-                                        <input type="number" id="calcRankBonusInput" min="0" max="500" step="0.5" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-indigo-300 font-mono text-xs font-bold focus:outline-none focus:border-blue-400" placeholder="0" oninput="onCalcRankBonusInput(this.value)">
-                                        <span class="absolute right-2.5 top-1.5 text-gray-400 font-mono text-[10px]">%</span>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div class="flex items-center justify-between gap-1 mb-1">
-                                        <label class="text-gray-400 text-[10px] font-bold uppercase">Mastery Points</label>
-                                        <span id="calcPrestigeAutoLabel" class="text-[9px] text-purple-400 font-mono">✓ з гри</span>
-                                    </div>
-                                    <div class="relative">
-                                        <input type="number" id="calcPrestigeInput" min="0" max="20" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2.5 py-1.5 text-center text-purple-300 font-mono text-xs font-bold focus:outline-none focus:border-blue-400" placeholder="0" oninput="onCalcPrestigeInput(this.value)">
-                                        <span class="absolute right-2.5 top-1.5 text-gray-400 font-mono text-[10px]">MP</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </details>
-
-                        <!-- 4b. Armor & HP Cost Calculator -->
-                        <details class="bg-darkbg/60 rounded-lg border border-sky-500/30 p-2.5">
-                            <summary class="cursor-pointer text-[11px] font-semibold text-sky-300 hover:text-white flex items-center justify-between select-none">
-                                <span class="flex items-center gap-1.5"><i class="fa-solid fa-shield-halved text-[10px]"></i> Калькулятор броні (витрата HP)</span>
-                                <span id="armorCalcSummaryHp" class="text-[10px] text-emerald-400 font-mono font-bold">— HP/уд.</span>
-                            </summary>
-                            <div class="space-y-2.5 pt-2.5 mt-2 border-t border-bordercolor/40">
-                                <div class="grid grid-cols-3 gap-2">
-                                    <div>
-                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Бронік</label>
-                                        <input type="number" id="armorCalcChest" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-sky-200 font-mono text-xs font-bold focus:outline-none focus:border-sky-400" oninput="recalcArmorHpWidget()">
-                                    </div>
-                                    <div>
-                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Штани</label>
-                                        <input type="number" id="armorCalcPants" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-sky-200 font-mono text-xs font-bold focus:outline-none focus:border-sky-400" oninput="recalcArmorHpWidget()">
-                                    </div>
-                                    <div>
-                                        <label class="text-gray-400 text-[9px] font-bold uppercase block mb-1">Скіл: Броня</label>
-                                        <input type="number" id="armorCalcSkillArmor" min="0" step="1" class="w-full bg-cardbg border border-bordercolor rounded-lg px-2 py-1 text-center text-indigo-200 font-mono text-xs font-bold focus:outline-none focus:border-indigo-400" oninput="recalcArmorHpWidget()">
-                                    </div>
-                                </div>
-                                <div id="armorCalcResultBox" class="p-2.5 rounded-lg bg-cardbg/80 border border-bordercolor/60 grid grid-cols-2 gap-2 text-center font-mono">
-                                    <div>
-                                        <div class="text-[9px] text-gray-400 uppercase">Броня / Зниження</div>
-                                        <div id="armorCalcResArmor" class="text-xs font-bold text-sky-300">0 · 0%</div>
-                                    </div>
-                                    <div>
-                                        <div class="text-[9px] text-gray-400 uppercase">Витрата HP</div>
-                                        <div id="armorCalcResHp" class="text-xs font-extrabold text-emerald-400">— /уд.</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </details>
-
-                        <!-- 5. Status Banner & Sticky Save Button -->
-                        <div id="calcStatusBanner" class="p-2.5 rounded-lg bg-darkbg/90 border border-blue-500/20 text-gray-300 text-[11px] flex flex-wrap items-center justify-between gap-2"></div>
-
-                        <div id="calcDesktopSaveWrap" class="hidden lg:block sticky bottom-0 pt-1 bg-[#121725]/95">
-                            <button onclick="saveCurrentTarget()" id="btnSaveTarget" class="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5">
-                                <i class="fa-solid fa-floppy-disk"></i> <span>Зберегти ціль і закрити</span>
-                            </button>
-                            <button onclick="closeTargetCalculator()" id="btnCloseTheoreticalDesktop" class="hidden w-full min-h-[44px] py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold text-xs transition-all border border-bordercolor flex items-center justify-center gap-1.5">
-                                <i class="fa-solid fa-xmark"></i> <span>Закрити симулятор</span>
-                            </button>
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                            <button type="button" onclick="setCalcTarget(0.5)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">0.5M</button>
+                            <button type="button" onclick="setCalcTarget(1)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">1M</button>
+                            <button type="button" onclick="setCalcTarget(2)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">2M</button>
+                            <button type="button" onclick="setCalcTarget(3.4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">3.4M</button>
+                            <button type="button" onclick="setCalcTarget(4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">4M</button>
+                            <button type="button" onclick="setCalcTarget(6)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">6M</button>
+                            <button type="button" onclick="setCalcTarget(10)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">10M</button>
+                            <button type="button" onclick="setCalcTarget(20)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">20M</button>
                         </div>
                     </div>
 
-                    <!-- RIGHT COLUMN: Summary + Compact 8-Slot Build + Alternatives -->
-                    <div id="calcRightCol" class="lg:col-span-7 space-y-3">
-                        <!-- Optimal Strategy Card -->
-                        <div id="calcOptimalCard"></div>
+                    <!-- Battle Bonus + Presets -->
+                    <div class="space-y-1.5 pt-2.5 border-t border-ui">
+                        <label class="text-[11px] font-medium text-ui-secondary uppercase block">Бонус битви</label>
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                            <div class="relative w-20 shrink-0">
+                                <input type="number" id="calcBonusInput" min="0" max="300" step="1" class="ui-input w-full h-8 rounded-md px-2 pr-6 text-center text-amber-400 font-bold tabular-nums" placeholder="84" oninput="onCalcBonusInput(this.value)">
+                                <span class="absolute right-2 top-1/2 -translate-y-1/2 text-ui-muted text-[11px]">%</span>
+                            </div>
+                            <button type="button" id="bonusPresetBtn_50" onclick="setCalcBonus(50)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">50%</button>
+                            <button type="button" id="bonusPresetBtn_65" onclick="setCalcBonus(65)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">65%</button>
+                            <button type="button" id="bonusPresetBtn_80" onclick="setCalcBonus(80)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">80%</button>
+                            <button type="button" id="bonusPresetBtn_84" onclick="setCalcBonus(84)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">84%</button>
+                            <button type="button" id="bonusPresetBtn_100" onclick="setCalcBonus(100)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">100%</button>
+                        </div>
+                    </div>
 
-                        <!-- 8-Slot RPG Build Visualizer (2x4 horizontal on desktop, 1-col on mobile) -->
-                        <div class="space-y-2.5" id="calcShoppingSection">
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-2" id="calcGearSlotsGrid"></div>
-                            <div id="calcConsumablesGrid"></div>
+                    <!-- Weapon, Food, Ammo Selectors -->
+                    <div class="space-y-2 pt-2.5 border-t border-ui">
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcWeaponSelector">
+                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Зброя</span>
+                            <button type="button" onclick="setCalcWeapon('auto')" id="weaponBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
+                            <button type="button" onclick="setCalcWeapon('sniper')" id="weaponBtn_sniper" class="ui-chip h-7 px-2.5 text-[11px]">Снайперка</button>
+                            <button type="button" onclick="setCalcWeapon('tank')" id="weaponBtn_tank" class="ui-chip h-7 px-2.5 text-[11px]">Танк</button>
+                            <button type="button" onclick="setCalcWeapon('rifle')" id="weaponBtn_rifle" class="ui-chip h-7 px-2.5 text-[11px]">Гвинтівка</button>
                         </div>
 
-                        <!-- Collapsible Alternatives Table -->
-                        <details class="group bg-cardbg/40 rounded-xl border border-bordercolor/60 overflow-hidden">
-                            <summary class="p-3 text-xs text-gray-400 hover:text-white font-medium cursor-pointer flex items-center justify-between transition-colors select-none">
-                                <div class="flex items-center gap-2">
-                                    <i class="fa-solid fa-list-ul text-blue-400"></i>
-                                    <span>Порівняти з альтернативними сетами</span>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <span id="calcUpdatedTime" class="text-[10px] text-gray-500">оновлено: --:--:--</span>
-                                    <i class="fa-solid fa-chevron-down text-gray-500 group-open:rotate-180 transition-transform text-xs"></i>
-                                </div>
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcFoodSelector">
+                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Їжа</span>
+                            <button type="button" onclick="setCalcFood('auto')" id="foodBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
+                            <button type="button" onclick="setCalcFood('steak')" id="foodBtn_steak" class="ui-chip h-7 px-2.5 text-[11px]">Стейки</button>
+                            <button type="button" onclick="setCalcFood('cookedFish')" id="foodBtn_cookedFish" class="ui-chip h-7 px-2.5 text-[11px]">Риба</button>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcAmmoSelector">
+                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Набої</span>
+                            <button type="button" onclick="setCalcAmmo('auto')" id="ammoBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
+                            <button type="button" onclick="setCalcAmmo('lightAmmo')" id="ammoBtn_lightAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+10%</button>
+                            <button type="button" onclick="setCalcAmmo('ammo')" id="ammoBtn_ammo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+20%</button>
+                            <button type="button" onclick="setCalcAmmo('heavyAmmo')" id="ammoBtn_heavyAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+40%</button>
+                        </div>
+                    </div>
+
+                    <!-- Manual Override (Rank / Mastery) & Armor HP -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-ui">
+                        <details class="ui-surface rounded-md p-2">
+                            <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
+                                <span>Ранг / Mastery</span>
+                                <span class="text-[10px] text-emerald-400">✓ з гри</span>
                             </summary>
-                            <div class="hidden md:block p-3 pt-0 overflow-x-auto">
-                                <table class="w-full text-left text-xs border-collapse">
-                                    <thead>
-                                        <tr class="bg-cardbg text-gray-400 font-semibold border-b border-bordercolor text-[11px]">
-                                            <th class="p-2">Стратегія</th>
-                                            <th class="p-2 text-center">Патрони</th>
-                                            <th class="p-2 text-center">Удари</th>
-                                            <th class="p-2 text-center">Зброя</th>
-                                            <th class="p-2 text-center">Броня</th>
-                                            <th class="p-2 text-center">Їжа</th>
-                                            <th class="p-2 text-right font-bold text-gray-200">Бюджет / Профіт</th>
-                                            <th class="p-2 text-center">Статус</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="calcStrategiesBody" class="divide-y divide-bordercolor/60 font-mono"></tbody>
-                                </table>
+                            <div class="grid grid-cols-2 gap-2 pt-2 mt-2 border-t border-ui">
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-[10px] text-ui-muted uppercase">Ранг %</label>
+                                        <span id="calcRankAutoLabel" class="text-[9px] text-emerald-400">✓</span>
+                                    </div>
+                                    <input type="number" id="calcRankBonusInput" min="0" max="500" step="0.5" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcRankBonusInput(this.value)">
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-[10px] text-ui-muted uppercase">Mastery</label>
+                                        <span id="calcPrestigeAutoLabel" class="text-[9px] text-purple-400">✓</span>
+                                    </div>
+                                    <input type="number" id="calcPrestigeInput" min="0" max="20" step="1" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcPrestigeInput(this.value)">
+                                </div>
                             </div>
-                            <div id="calcStrategiesMobileList" class="md:hidden p-2.5 pt-0 space-y-2"></div>
+                        </details>
+
+                        <details class="ui-surface rounded-md p-2">
+                            <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
+                                <span>Калькулятор броні</span>
+                                <span id="armorCalcSummaryHp" class="text-[10px] text-emerald-400 tabular-nums">— HP/уд.</span>
+                            </summary>
+                            <div class="space-y-2 pt-2 mt-2 border-t border-ui">
+                                <div class="grid grid-cols-3 gap-1.5">
+                                    <div>
+                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Бронік</label>
+                                        <input type="number" id="armorCalcChest" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                    <div>
+                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Штани</label>
+                                        <input type="number" id="armorCalcPants" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                    <div>
+                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Скіл</label>
+                                        <input type="number" id="armorCalcSkillArmor" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-between text-[10px] tabular-nums text-ui-secondary">
+                                    <span id="armorCalcResArmor">0 · 0%</span>
+                                    <span id="armorCalcResHp" class="font-bold text-emerald-400">— /уд.</span>
+                                </div>
+                            </div>
                         </details>
                     </div>
                 </div>
+
+                <!-- Status Banner -->
+                <div id="calcStatusBanner" class="ui-surface rounded-lg px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"></div>
+
+                <!-- Shopping List (Compact Table) -->
+                <div id="calcShoppingSection" class="ui-card rounded-lg overflow-hidden">
+                    <div class="px-3 py-2 border-b border-ui bg-ui-surface flex items-center justify-between">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-ui-secondary">Список покупок (Екіпірування та витратники)</span>
+                        <span id="calcUpdatedTime" class="text-[10px] text-ui-muted tabular-nums">--:--:--</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="border-b border-ui text-[10px] uppercase text-ui-muted bg-ui-surface/60">
+                                    <th class="p-2">Предмет + Тір</th>
+                                    <th class="p-2">Характеристики</th>
+                                    <th class="p-2 text-center">К-сть</th>
+                                    <th class="p-2 text-right">Ціна</th>
+                                </tr>
+                            </thead>
+                            <tbody id="calcShoppingTableBody" class="divide-y divide-ui"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Alternative Strategies (Collapsible) -->
+                <details class="ui-card rounded-lg overflow-hidden group">
+                    <summary class="px-3 py-2.5 text-xs font-medium text-ui-secondary hover:text-ui-primary cursor-pointer flex items-center justify-between select-none">
+                        <span>Порівняти альтернативні стратегії</span>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-ui-muted group-open:rotate-180 transition-transform"></i>
+                    </summary>
+                    <div class="overflow-x-auto border-t border-ui">
+                        <table class="w-full text-left text-[11px] border-collapse">
+                            <thead>
+                                <tr class="bg-ui-surface text-ui-muted border-b border-ui">
+                                    <th class="p-2">Стратегія</th>
+                                    <th class="p-2 text-center">Набої</th>
+                                    <th class="p-2 text-center">Удари</th>
+                                    <th class="p-2 text-center">Зброя</th>
+                                    <th class="p-2 text-center">Броня</th>
+                                    <th class="p-2 text-center">Їжа</th>
+                                    <th class="p-2 text-right">Бюджет</th>
+                                    <th class="p-2 text-center">Статус</th>
+                                </tr>
+                            </thead>
+                            <tbody id="calcStrategiesBody" class="divide-y divide-ui tabular-nums"></tbody>
+                        </table>
+                    </div>
+                </details>
             </div>
 
-            <!-- Mobile Sticky Save Footer (always accessible on <1024px) -->
-            <div class="lg:hidden px-3 py-2.5 border-t border-bordercolor bg-[#0e131f]/95 shrink-0">
-                <button id="btnSaveTargetMobile" onclick="saveCurrentTarget()" class="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-floppy-disk"></i> <span>Зберегти ціль і закрити</span>
+            <!-- Sheet Footer -->
+            <div class="px-4 py-3 border-t border-ui bg-ui-card shrink-0">
+                <button type="button" onclick="saveCurrentTarget()" id="btnSaveTarget" class="ui-btn-primary w-full min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-floppy-disk"></i>
+                    <span>Зберегти ціль і закрити</span>
                 </button>
-                <button id="btnCloseTheoreticalMobile" onclick="closeTargetCalculator()" class="hidden w-full min-h-[44px] py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold text-xs transition-all border border-bordercolor flex items-center justify-center gap-1.5">
-                    <i class="fa-solid fa-xmark"></i> <span>Закрити симулятор</span>
+                <button type="button" onclick="closeTargetCalculator()" id="btnCloseTheoretical" class="hidden ui-btn w-full min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-xmark"></i>
+                    <span>Закрити симулятор</span>
                 </button>
             </div>
         </div>
     </div>
+
+    <!-- INCLUDE: common_utils.js -->
+    <!-- INCLUDE: ui_store.js -->
+    <!-- INCLUDE: clan_app.js -->
 </body>
 </html>
