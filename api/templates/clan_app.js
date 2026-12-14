@@ -1088,19 +1088,26 @@ function renderCalculatorUI(result) {
             : `<span class="px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/25 text-[10px] font-semibold">Ліміт голоду</span>`;
 
         const profitText = strat.net_profit >= 0
-            ? `<span class="text-emerald-400">+${formatNumber(strat.net_profit)} Coins профіт</span>`
-            : `<span class="text-amber-400">-${formatNumber(Math.abs(strat.net_profit))} Coins чисті витрати</span>`;
+            ? `<span class="whitespace-nowrap text-emerald-400">+${formatNumber(strat.net_profit)} Coins профіт</span>`
+            : `<span class="whitespace-nowrap text-amber-400">-${formatNumber(Math.abs(strat.net_profit))} Coins чисті витрати</span>`;
+
+        const maxDmgVal = Number(strat.max_possible_damage || 0);
+        const maxHitsVal = Number(strat.max_possible_hits || 0);
+        const ceilingHtml = maxDmgVal > 0
+            ? `<span class="whitespace-nowrap text-sky-400 font-medium">Стеля: ${formatMillions(maxDmgVal)} (${formatNumber(maxHitsVal)} уд.)</span>`
+            : '';
 
         optimalCard.innerHTML = `
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-2.5 sm:gap-3">
                 <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                         <span class="font-bold text-sm truncate">${strat.label}</span>
                         ${reachBadge}
                     </div>
-                    <div class="text-[11px] text-ui-secondary tabular-nums mt-0.5 flex items-center gap-2 flex-wrap">
-                        <span>${strat.food_name} · ${formatNumber(strat.hits_needed)} уд.</span>
-                        <span>·</span>
+                    <div class="text-[11px] text-ui-secondary tabular-nums mt-0.5 flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                        <span class="whitespace-nowrap">${strat.food_name} · ${formatNumber(strat.hits_needed)} уд.</span>
+                        ${ceilingHtml ? `<span class="text-ui-muted">·</span>${ceilingHtml}` : ''}
+                        <span class="text-ui-muted">·</span>
                         ${profitText}
                     </div>
                 </div>

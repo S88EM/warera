@@ -343,3 +343,113 @@ def test_optimize_level53_mastery_no_double_count_and_level70_override(sample_pl
     assert res_lvl70["player"]["mastery_points"] == 20
     assert res_lvl70["player"]["total_skill_points"] == 200
     assert res_lvl70["best_strategy"]["avg_dmg_per_hit"] > res_default["best_strategy"]["avg_dmg_per_hit"]
+
+
+def test_simulate_combat_metrics_hand_calculated_damage_armor_and_dodge():
+    """Verifies hand-calculated expected damage per hit, armor mitigation, dodge, and armor wear."""
+    # Precision = 90 + 20 = 110 -> overflow 10 -> +40 base atk, eff_prec_ratio = 1.0
+    # Crit chance = 20 + 30 = 50% (0.50); Crit dmg = 100 + 60 = 160% (1.60)
+    # sim_atk = (100 + 120 + 40) * 1.25 (rank) * 1.20 (ammo) * 1.60 (pill) = 260 * 2.4 = 624.0
+    # hit_dmg = 624.0 * (1 + 0.50 * 1.60) = 624.0 * 1.80 = 1123.2
+    # avg_dmg_per_hit = 1123.2 * 1.84 (84% battle bonus) = 2066.688
+    # Armor = 20 + 20 + 20 = 60 -> reduction = 60 / 100 = 0.60
+    # Dodge = 10 + 30 = 40 -> dodge_fraction = 40 / 80 = 0.50
+    # hp_cost_per_hit = max(0.50, 10.0 * (1 - 0.60) * (1 - 0.50)) = 2.0
+    # hits_per_armor_set = 100 * (1 + 40 / 40) = 200.0
+    avg_dmg, hp_cost, armor_hits, dodge_frac, armor_red, eff_prec = GearOptimizer._simulate_combat_metrics(
+        base_atk=100.0,
+        curr_prec=90.0,
+        curr_crit_ch=20.0,
+        curr_crit_dmg=100.0,
+        curr_armor_stat=20.0,
+        curr_dodge_stat=10.0,
+        rank_mult=1.25,
+        battle_mult=1.84,
+        ammo_mult=1.20,
+        w_atk=120.0,
+        w_crit_ch=30.0,
+        h_crit_dmg=60.0,
+        g_prec=20.0,
+        c_arm=20.0,
+        p_arm=20.0,
+        b_ddg=30.0,
+        pill_mult=1.60,
+    )
+    assert avg_dmg == pytest.approx(2066.688, rel=1e-5)
+    assert hp_cost == pytest.approx(2.0, rel=1e-5)
+    assert armor_hits == pytest.approx(200.0, rel=1e-5)
+    assert dodge_frac == pytest.approx(0.50, rel=1e-5)
+    assert armor_red == pytest.approx(0.60, rel=1e-5)
+    assert eff_prec == pytest.approx(1.0, rel=1e-5)
+
+
+def test_hp_hunger_and_single_tick_regen_clamping(sample_player, mock_market_cache):
+    """Verifies custom HP/Hunger and single-tick regen cannot overflow max values."""
+    player = dict(sample_player)
+    player["health_max"] = 100.0
+    player["health_regen"] = 250.0  # Abnormal regen > health_max must clamp to 100.0/tick
+    player["hunger_max"] = 8.0
+    player["hunger_regen"] = 50.0   # Abnormal regen > hunger_max must clamp to 8.0/tick
+
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        res = GearOptimizer().optimize_set_for_target(
+            player,
+            target_damage=1_000_000,
+            custom_health=999.0,
+            custom_hunger=999.0,
+            theoretical_mode=True,
+        )
+
+    assert res["status"] == "ok"
+    assert res["player"]["health_curr"] == 100.0
+    assert res["player"]["hunger_curr"] == 8.0
+    # 8.0h * clamped 8.0/h + 8.0 = 72.0 max available hunger
+    assert res["player"]["available_hunger"] == 72.0
+
+
+def test_food_hunger_hit_cap_and_total_potential_damage(sample_player, mock_market_cache):
+    """Verifies max_possible_damage = max_possible_hits * avg_dmg_per_hit and food cap."""
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        res = GearOptimizer().optimize_set_for_target(
+            sample_player,
+            target_damage=500_000,
+            selected_weapon="sniper",
+            selected_ammo="lightAmmo",
+            selected_food="steak",
+            theoretical_mode=True,
+        )
+
+    best = res["best_strategy"]
+    assert best["max_possible_hits"] >= best["hits_needed"]
+    assert best["max_possible_damage"] == pytest.approx(
+        round(best["max_possible_hits"] * best["avg_dmg_per_hit"], 0), abs=1.0
+    )
+    assert best["food_units_needed"] <= res["player"]["available_hunger"]
+
+
+def test_realtime_vs_plan_strategy_session_differences(sample_player, mock_market_cache):
+    """Verifies Зараз (realtime) uses live HP/Hunger/pill/deficit while План (theoretical) uses 8h full session."""
+    player = dict(sample_player)
+    player["pill_status"] = "ACTIVE"
+    player["pill_remaining_hours"] = 2.0
+    player["today_damage"] = 800_000.0
+    player["health_curr"] = 60.0
+    player["hunger_curr"] = 3.0
+
+    with patch("gear_optimizer.load_market_cheapest_cache", return_value=mock_market_cache):
+        rt = GearOptimizer().optimize_set_for_target(
+            player, target_damage=2_000_000, theoretical_mode=False
+        )
+        plan = GearOptimizer().optimize_set_for_target(
+            player, target_damage=2_000_000, custom_health=150.0, custom_hunger=7.0, theoretical_mode=True
+        )
+
+    assert rt["player"]["pill_remaining_hours"] == 2.0
+    assert rt["player"]["has_active_pill"] is True
+    assert rt["target"]["deficit_damage"] == 1_200_000.0
+    assert rt["best_strategy"]["pill_cost"] == 0.0
+
+    assert plan["player"]["pill_remaining_hours"] == 8.0
+    assert plan["player"]["has_active_pill"] is False
+    assert plan["target"]["deficit_damage"] == 2_000_000.0
+    assert plan["best_strategy"]["pill_cost"] > 0.0

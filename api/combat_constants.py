@@ -238,23 +238,23 @@ def extract_player_combat_profile(
             or skills.get("attack", {}).get("militaryRankPercent", 0.0)
         )
 
-    health_max = float(player_member.get("health_max") or skills.get("health", {}).get("total", 150))
+    health_max = max(1.0, float(player_member.get("health_max") or skills.get("health", {}).get("total", 150)))
     if custom_health is not None:
-        health_curr = max(0.0, float(custom_health))
+        health_curr = min(health_max, max(0.0, float(custom_health)))
     elif player_member.get("health_curr") is not None:
-        health_curr = max(0.0, float(player_member["health_curr"]))
+        health_curr = min(health_max, max(0.0, float(player_member["health_curr"])))
     else:
-        health_curr = float(skills.get("health", {}).get("currentBarValue", health_max))
-    health_regen = float(player_member.get("health_regen") or skills.get("health", {}).get("hourlyBarRegen", 15.0))
+        health_curr = min(health_max, max(0.0, float(skills.get("health", {}).get("currentBarValue", health_max))))
+    health_regen = min(health_max, max(0.0, float(player_member.get("health_regen") or skills.get("health", {}).get("hourlyBarRegen", 15.0))))
 
-    hunger_max = float(player_member.get("hunger_max") or skills.get("hunger", {}).get("total", 7))
+    hunger_max = max(1.0, float(player_member.get("hunger_max") or skills.get("hunger", {}).get("total", 7)))
     if custom_hunger is not None:
-        hunger_curr = max(0.0, float(custom_hunger))
+        hunger_curr = min(hunger_max, max(0.0, float(custom_hunger)))
     elif player_member.get("hunger_curr") is not None:
-        hunger_curr = max(0.0, float(player_member["hunger_curr"]))
+        hunger_curr = min(hunger_max, max(0.0, float(player_member["hunger_curr"])))
     else:
-        hunger_curr = float(skills.get("hunger", {}).get("currentBarValue", hunger_max))
-    hunger_regen = float(player_member.get("hunger_regen") or skills.get("hunger", {}).get("hourlyBarRegen", 0.7))
+        hunger_curr = min(hunger_max, max(0.0, float(skills.get("hunger", {}).get("currentBarValue", hunger_max))))
+    hunger_regen = min(hunger_max, max(0.0, float(player_member.get("hunger_regen") or skills.get("hunger", {}).get("hourlyBarRegen", 0.7))))
 
     return {
         "username": uname,

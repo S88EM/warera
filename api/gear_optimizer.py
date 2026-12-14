@@ -1421,6 +1421,8 @@ class GearOptimizer:
             "hp_cost_per_hit": sol["hp_cost_per_hit"],
             "hits_needed": sol["actual_hits"],
             "hits_planned": sol["actual_hits"],
+            "max_possible_hits": sol["max_possible_hits"],
+            "max_possible_damage": round(sol["max_possible_hits"] * sol["avg_dmg_per_hit"], 0),
             "weapons_burned": sol["weapons_needed"],
             "weapons_needed": sol["weapons_needed"],
             "armor_sets_burned": sol["armor_sets_needed"],
