@@ -176,16 +176,16 @@ class BattleSniperWorker:
             if hp_lost <= 0 and hg_lost <= 0:
                 continue
 
-            parts = [f"💊 <b>Увага! За 5 хв реген під таблеткою ({m.get('username')}).</b>\n"]
+            parts = [f"💊 <b>Реген під пігулкою за 5 хв ({m.get('username')})</b>"]
             if hp_lost > 0:
                 parts.append(
-                    f"❤️ <b>ХП:</b> <code>{hp_curr:g}/{hp_max:g}</code> (+{hp_regen:g}/год) — згорить <b>{hp_lost:g} ХП</b>"
+                    f"❤️ HP: <code>{hp_curr:g}/{hp_max:g}</code> (+{hp_regen:g}/год) — переповнення <b>{hp_lost:g}</b>"
                 )
             if hg_lost > 0:
                 parts.append(
-                    f"🍖 <b>Голод:</b> <code>{hg_curr:g}/{hg_max:g}</code> (+{hg_regen:g}/год) — згорить <b>{hg_lost:g} голоду</b>"
+                    f"🥪 Ситість: <code>{hg_curr:g}/{hg_max:g}</code> (+{hg_regen:g}/год) — переповнення <b>{hg_lost:g}</b>"
                 )
-            parts.append("\n<i>Не забудь злити реген до XX:00!</i>")
+            parts.append("<i>Злийте реген до XX:00, щоб не втратити ресурс.</i>")
             msg = "\n".join(parts)
 
             try:
@@ -197,35 +197,32 @@ class BattleSniperWorker:
     def build_contract_alert_message(self, contract: Dict[str, Any], is_focused: bool = False, focused_side: str = "all") -> str:
         reg = contract.get("region", "Невідомий регіон")
         btype = "Війна" if contract.get("type") == "war" else "Повстання"
-        side_badge = "🔴 АТАКА" if contract.get("side") == "attacker" else "🛡 ОБОРОНА"
+        side_label = "Атака" if contract.get("side") == "attacker" else "Оборона"
         country = f"{contract.get('flag', '🏳️')} {contract.get('country', 'Unknown')}"
         rate = contract.get("ratePer1k", 0.0)
         pool = contract.get("pool", 0.0)
         r_num = contract.get("roundNumber", 1)
         eta = contract.get("etaMinutes", 0)
-        time_str = f"~{eta} хв до кінця" if eta > 0 else "йде зараз"
-        sniper_tag = " 🎯 [15–20 хв]" if contract.get("isSniperWindow") else ""
 
-        pool_formatted = f"{pool:,.2f} монет".replace(",", " ")
-        header = f"🎯 <b>ФОКУС-БИТВА · Нове Баунті!</b>{sniper_tag}" if is_focused else f"💰 <b>Нове Баунті у битві!</b>{sniper_tag}"
-        lines = [
-            header,
-            "",
-            f"⚔️ <b>Битва:</b> {reg} (<i>{btype}</i>)",
-            f"🏳️ <b>Сторона:</b> <b>{side_badge}</b> ({country})",
-            f"💵 <b>Виплата:</b> <code>{rate} монет / 1k dmg</code>",
-            f"🏦 <b>Пул баунті:</b> <code>{pool_formatted}</code>",
-            f"⏱ <b>Статус:</b> Раунд #{r_num} • {time_str}"
-        ]
+        pool_formatted = f"{pool:,.0f}".replace(",", " ")
         if is_focused:
-            lines.append("")
-            if focused_side == "attacker":
-                lines.append("🎯 <i>Ви відстежуєте цю битву (тільки АТАКА). Баунті противника та інші битви приховані.</i>")
-            elif focused_side == "defender":
-                lines.append("🎯 <i>Ви відстежуєте цю битву (тільки ОБОРОНА). Баунті противника та інші битви приховані.</i>")
+            lines = [
+                f"🎯 <b>Фокус-баунті: {reg}</b> (<i>{btype}</i>)",
+                f"🛡 {side_label} ({country}) • Р#{r_num} • ~{eta} хв",
+                f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
+            ]
+            if focused_side in ("attacker", "defender"):
+                lines.append(f"<i>Відстежується лише {side_label} цієї битви</i>")
             else:
-                lines.append("🎯 <i>Ви відстежуєте цю битву (будь-яке баунті). Інші битви приховані.</i>")
-        return "\n".join(lines)
+                lines.append("<i>Відстежуються обидві сторони цієї битви</i>")
+            return "\n".join(lines)
+
+        sniper_tag = " 🎯 [15–20 хв]" if contract.get("isSniperWindow") else ""
+        return "\n".join([
+            f"💰 <b>Баунті: {reg}</b> (<i>{btype}</i>){sniper_tag}",
+            f"🛡 {side_label} ({country}) • Р#{r_num} • ~{eta} хв",
+            f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
+        ])
 
     def build_auction_alert_message(self, auction: Dict[str, Any], clan_potential_dmg: Optional[int] = None) -> str:
         reg = auction.get("region", "Невідомий регіон")
@@ -295,20 +292,13 @@ class BattleSniperWorker:
         gap = rc.get("gap_to_next", 0)
         total_purple = rc.get("total_purple_plus_items", 1)
 
-        fire_tag = "🔥 <b>СУПЕР ЛОТ!</b> " if min_dmg < 100_000 else ""
+        fire_tag = "🔥 " if min_dmg < 100_000 else ""
 
         lines = [
-            f"🎯 {fire_tag}<b>Шанс на фіол: {clean_eta} до кінця!</b>",
-            f"",
-            f"⚔️ <b>Битва:</b> {reg} (<i>{btype}</i>)",
-            f"🏳️ <b>Раунд #{r_num}:</b> {att} (<b>{att_pts}</b>) vs {dff} (<b>{def_pts}</b>) / 300 очок",
-            f"⏱ <b>До нагородження:</b> <b>~{mins} хвилин</b>",
-            f"",
-            f"🎁 <b>Мінімальний поріг для фіолу:</b> <code>{self.format_dmg(min_dmg)} dmg</code>",
-            f"📦 <b>Предмет на кону:</b> <b>{item_name}</b> (Ранг #{cutoff_rank})",
-            f"👤 <b>Останній слот тримає:</b> <code>{holder}</code>",
-            f"",
-            f"💡 <i>Порада: нанесіть від <b>{self.format_dmg(min_dmg + 1)} dmg</b> прямо зараз, щоб вибити цей слот і забрати фіол!</i>"
+            f"🎯 {fire_tag}<b>Фіол-слот: {reg}</b> (<i>{btype}</i> • Р#{r_num})",
+            f"⏱ ~{mins} хв • Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (Ранг #{cutoff_rank})",
+            f"🎁 {item_name} • Тримає: <code>{holder}</code>",
+            f"💡 <i>Нанесіть від <b>{self.format_dmg(min_dmg + 1)}</b> шкоди, щоб перехопити слот.</i>",
         ]
         return "\n".join(lines)
 

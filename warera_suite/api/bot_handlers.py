@@ -140,13 +140,13 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "menu_pill_regen":
-        await bot.answer_callback(cb_id, "💊 Реген під таблеткою")
+        await bot.answer_callback(cb_id, "💊 Реген під пігулкою")
         prefs = bot.subscribers_db.get_user_prefs(chat_id)
         fighter = prefs.get("fighter_username") or "не прив'язано"
         p_text = (
-            f"💊 <b>Моніторинг переповнення регену (ХП та голод)</b>\n\n"
+            f"💊 <b>Моніторинг переповнення регену (HP та ситість)</b>\n\n"
             f"Щогодини на <b>55-й хвилині (XX:55)</b> бот перевіряє ваш профіль у клані.\n"
-            f"Якщо у вас <b>активна таблетка</b> (без дебафу) і за 5 хвилин реген переповнить кап ХП або голоду — ви отримаєте особистий пуш.\n\n"
+            f"Якщо ви <b>під пігулкою</b> (без дебафу) і за 5 хв реген переповнить HP або ситість — надійде пуш.\n\n"
             f"👤 Прив'язаний боєць: <b>{fighter}</b>"
         )
         if msg_id:
@@ -158,7 +158,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         new_val = bot.subscribers_db.set_pill_regen_alerts(chat_id, not curr)
         await bot.answer_callback(cb_id, "Моніторинг регену увімкнено" if new_val else "Моніторинг регену вимкнено")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (ХП та голод)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (HP та ситість)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "pill_toggle_quiet":
@@ -166,7 +166,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         new_val = bot.subscribers_db.set_pill_quiet_mode(chat_id, not curr)
         await bot.answer_callback(cb_id, "Тихий режим увімкнено" if new_val else "Тихий режим вимкнено")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (ХП та голод)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, "💊 <b>Моніторинг переповнення регену (HP та ситість)</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "pill_set_fighter":
@@ -613,7 +613,7 @@ async def handle_text_message(bot: Any, msg: dict):
         await bot.send_message(chat_id, txt)
 
     elif first_word in ("/snipe", "/снайп", "/hot", "/гарячі") or clean_cmd in ("snipe", "снайп", "hot"):
-        await bot.send_message(chat_id, "🎯 <i>Шукаю битви на фінішній прямі (15–20 хв до кінця)...</i>")
+        await bot.send_message(chat_id, "🎯 <i>Шукаю битви на фінішній прямій (15–20 хв до кінця)...</i>")
         txt = await bot._get_battles_text(sniper_only=True, chat_id=chat_id)
         await bot.send_message(chat_id, txt)
 
@@ -635,7 +635,7 @@ async def handle_text_message(bot: Any, msg: dict):
         await bot.send_message(
             chat_id,
             "🎯 <b>Снайпінг битв:</b> Сповіщення за 15–20 хв до кінця раунду <b>УВІМКНЕНО 🟢</b>\n\n"
-            "Ви отримуватимете особисте повідомлення, щойно з'явиться бій на фінішній прямі з фіолетовим дропом."
+            "Ви отримуватимете особисте повідомлення, щойно з'явиться бій на фінішній прямій з фіолетовим дропом."
         )
 
     elif first_word in ("/sniper_off",) or clean_cmd in ("sniper_off", "викл"):

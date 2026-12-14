@@ -36,7 +36,7 @@ def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> d
                 {"text": "🔔 Групові пінги ➡️", "callback_data": "menu_group"},
             ],
             [
-                {"text": "💊 Реген під таблеткою ➡️", "callback_data": "menu_pill_regen"},
+                {"text": "💊 Реген під пігулкою ➡️", "callback_data": "menu_pill_regen"},
             ]
         ]
     }
