@@ -745,10 +745,34 @@ let activeCalcData = null;
 let activeSelectedStrat = null;
 let calcRequestSeq = 0;
 let calcInputDebounceTimer = null;
+let activeCalcAbortController = null;
+
+function updateCalcParamsSummary() {
+    const el = document.getElementById('calcParamsSummary');
+    if (!el) return;
+    const dmgM = activeCalcTarget >= 1000000
+        ? `${Number((activeCalcTarget / 1000000).toFixed(1))}M`
+        : formatMillions(activeCalcTarget);
+    const weaponNames = { auto: 'Авто', sniper: 'Снайперка', tank: 'Танк', rifle: 'Гвинтівка' };
+    const wLabel = weaponNames[activeCalcWeapon] || 'Авто';
+    el.innerText = `${dmgM} • ${activeCalcBonus}% • ${wLabel}`;
+}
 
 function switchCalcMode(mode) {
     if (!Strategies[mode] || activeCalcMode === mode) return;
     activeCalcMode = mode;
+    activeCalcData = null;
+    activeSelectedStrat = null;
+    activeIsBuildLocked = mode === 'realtime' && activeCalcMember && !!activeCalcMember.is_build_locked && !!activeCalcMember.saved_build;
+
+    // Clear stale Plan/Current DOM immediately so old items/footer never linger
+    const shopBody = document.getElementById('calcShoppingTableBody');
+    if (shopBody) shopBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-ui-muted">Оновлення списку покупок...</td></tr>`;
+    const stratBody = document.getElementById('calcStrategiesBody');
+    if (stratBody) stratBody.innerHTML = '';
+    const banner = document.getElementById('calcStatusBanner');
+    if (banner) banner.innerHTML = '';
+
     applyCalcStrategyUI();
     fetchCalculatorPlan(false);
 }
@@ -770,6 +794,9 @@ function applyCalcStrategyUI() {
 
     const simBox = document.getElementById('calcTheoreticalResourcesBox');
     if (simBox) simBox.classList.toggle('hidden', !strat.showSimInputs);
+
+    const banner = document.getElementById('calcStatusBanner');
+    if (banner) banner.classList.toggle('hidden', activeCalcMode === 'realtime');
 
     const btnSave = document.getElementById('btnSaveTarget');
     const btnClose = document.getElementById('btnCloseTheoretical');
@@ -821,6 +848,9 @@ function openTargetCalculator(username, mode = 'realtime') {
     updateWeaponSelectorUI();
     updateFoodSelectorUI();
     updateAmmoSelectorUI();
+    updateCalcParamsSummary();
+    const paramsDetails = document.getElementById('calcParamsDetails');
+    if (paramsDetails) paramsDetails.open = window.innerWidth >= 768;
     initArmorCalcWidget(m);
     applyCalcStrategyUI();
     fetchCalculatorPlan(false);
@@ -872,6 +902,7 @@ function onCalcTargetInput(val) {
     if (!isNaN(parsed) && parsed > 0) {
         activeCalcTarget = Math.round(parsed * 1000000);
         updateCalcTargetHint(activeCalcTarget);
+        updateCalcParamsSummary();
         scheduleCalcFetch();
     }
 }
@@ -880,11 +911,12 @@ function setCalcTarget(valInMillions) {
     activeCalcTarget = Math.round(valInMillions * 1000000);
     document.getElementById('calcTargetInput').value = valInMillions;
     updateCalcTargetHint(activeCalcTarget);
+    updateCalcParamsSummary();
     fetchCalculatorPlan(false);
 }
 
 function updateBonusPresetButtonsUI() {
-    [50, 65, 80, 84, 100].forEach(val => {
+    [50, 65, 80, 100].forEach(val => {
         const btn = document.getElementById(`bonusPresetBtn_${val}`);
         if (btn) btn.classList.toggle('active', Math.abs(activeCalcBonus - val) < 0.01);
     });
@@ -894,6 +926,7 @@ function onCalcBonusInput(val) {
     const parsed = parseFloat(val);
     activeCalcBonus = isNaN(parsed) ? 0 : Math.max(0, parsed);
     updateBonusPresetButtonsUI();
+    updateCalcParamsSummary();
     scheduleCalcFetch();
 }
 
@@ -901,6 +934,7 @@ function setCalcBonus(val) {
     activeCalcBonus = val;
     document.getElementById('calcBonusInput').value = val;
     updateBonusPresetButtonsUI();
+    updateCalcParamsSummary();
     fetchCalculatorPlan(false);
 }
 
@@ -916,7 +950,7 @@ function onCalcRankBonusInput(val) {
     scheduleCalcFetch();
 }
 
-function setCalcWeapon(w) { activeCalcWeapon = w; updateWeaponSelectorUI(); fetchCalculatorPlan(false); }
+function setCalcWeapon(w) { activeCalcWeapon = w; updateWeaponSelectorUI(); updateCalcParamsSummary(); fetchCalculatorPlan(false); }
 function updateWeaponSelectorUI() {
     ['auto', 'sniper', 'tank', 'rifle'].forEach(k => {
         const b = document.getElementById(`weaponBtn_${k}`);
@@ -975,6 +1009,10 @@ function recalcArmorHpWidget() {
 
 async function fetchCalculatorPlan(forceUnlock = false) {
     if (!activeCalcMember) return;
+    if (activeCalcAbortController) {
+        try { activeCalcAbortController.abort(); } catch (e) {}
+    }
+    activeCalcAbortController = new AbortController();
     const reqId = ++calcRequestSeq;
     const strategy = Strategies[activeCalcMode] || Strategies.realtime;
     const optimalCard = document.getElementById('calcOptimalCard');
@@ -999,7 +1037,7 @@ async function fetchCalculatorPlan(forceUnlock = false) {
         });
         const url = `${basePath ? `${basePath}/` : '/'}api/calculator?nick=${encodeURIComponent(activeCalcMember.username)}&target=${activeCalcTarget}&ammo=${activeCalcAmmo}&food=${activeCalcFood}&bonus=${activeCalcBonus}&mastery=${activeCalcPrestige}&prestige=${activeCalcPrestige}&rank_bonus=${activeCalcRankBonus}&weapon=${activeCalcWeapon}${extraParams}`;
 
-        const resp = await fetch(url);
+        const resp = await fetch(url, { signal: activeCalcAbortController.signal });
         if (reqId !== calcRequestSeq) return;
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
@@ -1012,9 +1050,10 @@ async function fetchCalculatorPlan(forceUnlock = false) {
         renderCalculatorUI(activeCalcData);
 
         if (strategy.autoLock && !activeCheckEquipped && !activeIsBuildLocked && activeSelectedStrat) {
-            await saveCurrentTarget(false, true);
+            saveCurrentTarget(false, true).catch(() => {});
         }
     } catch (err) {
+        if (err && err.name === 'AbortError') return;
         console.error('Calculator fetch error:', err);
         if (optimalCard) {
             optimalCard.innerHTML = `<div class="text-xs text-red-400 py-1"><i class="fa-solid fa-triangle-exclamation mr-1"></i> ${err.message}</div>`;
@@ -1116,15 +1155,19 @@ function renderShoppingList(strat) {
     tbody.innerHTML = slots.map(item => {
         const cleanName = (item.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
         const tier = item.tier ? `T${item.tier}` : '';
-        const qty = item.qty || item.units || 1;
-        const price = item.already_equipped ? 'Надіто' : `${formatNumber(item.total_cost ?? item.price ?? 0)} Coins`;
+        const qty = item.qty_needed ?? item.qty_required_total ?? item.qty ?? item.units ?? 0;
+        const rawPrice = item.total_price ?? item.total_cost ?? item.price ?? 0;
+        const price = item.already_equipped ? 'Надіто' : `${formatNumber(rawPrice)} Coins`;
+        const statsText = (item.target_stats || '—')
+            .replace(/Крит\.?\s*-?\s*урон/gi, 'Крит. шкода')
+            .replace(/урон/gi, 'шкода');
         return `
             <tr class="hover:bg-ui-hover/50">
                 <td class="p-2 font-medium">
                     <span>${cleanName}</span>
                     ${tier ? `<span class="ml-1 px-1 py-0.5 rounded bg-ui-muted text-[10px] text-ui-secondary tabular-nums">${tier}</span>` : ''}
                 </td>
-                <td class="p-2 text-ui-secondary text-[11px]">${item.target_stats || '—'}</td>
+                <td class="p-2 text-ui-secondary text-[11px]">${statsText}</td>
                 <td class="p-2 text-center tabular-nums">${qty}</td>
                 <td class="p-2 text-right tabular-nums font-semibold ${item.already_equipped ? 'text-emerald-400' : ''}">${price}</td>
             </tr>

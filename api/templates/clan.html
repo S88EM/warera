@@ -408,18 +408,18 @@
     <div id="targetCalcModal" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-end md:items-stretch md:justify-end overscroll-contain" onclick="if (event.target === this) closeTargetCalculator()">
         <div class="ui-sheet-panel w-full md:max-w-2xl lg:max-w-3xl h-[94dvh] md:h-full flex flex-col rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-ui shadow-2xl overflow-hidden">
 
-            <!-- Sheet Header -->
-            <div class="px-4 py-3 border-b border-ui bg-ui-card flex items-center justify-between gap-2 shrink-0">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <img id="calcUserAvatar" src="" class="w-9 h-9 rounded-lg border border-ui bg-ui-muted object-cover shrink-0" onerror="this.src='https://media.warera.io/images/itemsv2/sniper.png'">
+            <!-- Sheet Header (Compact on mobile) -->
+            <div class="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-ui bg-ui-card flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <img id="calcUserAvatar" src="" class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg border border-ui bg-ui-muted object-cover shrink-0" onerror="this.src='https://media.warera.io/images/itemsv2/sniper.png'">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
-                            <span id="calcUserName" class="font-bold text-sm truncate">Боєць</span>
-                            <span id="calcUserLevel" class="text-[10px] px-1.5 py-0.5 rounded bg-ui-muted text-ui-secondary tabular-nums font-medium">Lv.0</span>
-                            <span id="calcUserRank" class="text-[10px] text-ui-muted tabular-nums">Ранг 0</span>
-                            <span id="calcPrestigeBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20 tabular-nums">MP 0</span>
+                            <span id="calcUserName" class="font-bold text-xs sm:text-sm truncate">Боєць</span>
+                            <span id="calcUserLevel" class="text-[10px] px-1 py-0.5 rounded bg-ui-muted text-ui-secondary tabular-nums font-medium">Lv.0</span>
+                            <span id="calcUserRank" class="hidden sm:inline text-[10px] text-ui-muted tabular-nums">Ранг 0</span>
+                            <span id="calcPrestigeBadge" class="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20 tabular-nums">MP 0</span>
                         </div>
-                        <div class="text-[11px] text-ui-secondary flex items-center gap-2 mt-0.5 flex-wrap tabular-nums">
+                        <div class="text-[10px] sm:text-[11px] text-ui-secondary flex items-center gap-1.5 mt-0.5 truncate tabular-nums">
                             <span id="calcPillBadge">Баф</span>
                             <span>·</span>
                             <span id="calcHealthBadge">HP: 0/0</span>
@@ -429,36 +429,36 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-1 shrink-0">
                     <!-- Segmented Switcher: Зараз | План -->
                     <div class="flex items-center bg-ui-app p-0.5 rounded-lg border border-ui text-[11px]" role="tablist">
-                        <button type="button" id="calcModeBtn_realtime" onclick="switchCalcMode('realtime')" class="px-2.5 py-1 rounded-md font-semibold transition-colors bg-ui-muted text-ui-primary">Зараз</button>
-                        <button type="button" id="calcModeBtn_theoretical" onclick="switchCalcMode('theoretical')" class="px-2.5 py-1 rounded-md font-medium transition-colors text-ui-muted hover:text-ui-primary">План</button>
+                        <button type="button" id="calcModeBtn_realtime" onclick="switchCalcMode('realtime')" class="px-2 py-1 rounded-md font-semibold transition-colors bg-ui-muted text-ui-primary">Зараз</button>
+                        <button type="button" id="calcModeBtn_theoretical" onclick="switchCalcMode('theoretical')" class="px-2 py-1 rounded-md font-medium transition-colors text-ui-muted hover:text-ui-primary">План</button>
                     </div>
-                    <button type="button" id="btnCheckEquippedHeader" onclick="toggleCheckEquippedSet()" class="ui-btn h-8 px-2 rounded-lg text-[11px]" title="Перевірити поточний одягнений сет">
+                    <button type="button" id="btnCheckEquippedHeader" onclick="toggleCheckEquippedSet()" class="ui-btn h-7 sm:h-8 px-2 rounded-lg text-[11px]" title="Перевірити поточний одягнений сет">
                         <i class="fa-solid fa-shield-halved text-[11px]"></i>
                         <span class="hidden sm:inline">Мій сет</span>
                     </button>
-                    <button type="button" onclick="closeTargetCalculator()" class="ui-btn w-8 h-8 rounded-lg" aria-label="Закрити">
+                    <button type="button" onclick="closeTargetCalculator()" class="ui-btn w-7 h-7 sm:w-8 sm:h-8 rounded-lg" aria-label="Закрити">
                         <i class="fa-solid fa-xmark text-sm"></i>
                     </button>
                 </div>
             </div>
 
-            <!-- Sticky Result Banner (Always visible while scrolling parameters) -->
-            <div id="calcOptimalCard" class="px-4 py-2.5 border-b border-ui bg-ui-surface shrink-0">
+            <!-- Sticky Result Banner (Always visible) -->
+            <div id="calcOptimalCard" class="px-3 sm:px-4 py-2 border-b border-ui bg-ui-surface shrink-0">
                 <div class="text-xs text-ui-muted">Завантаження розрахунку...</div>
             </div>
 
             <!-- Scrollable Sheet Body -->
-            <div class="flex-1 overflow-y-auto overscroll-y-contain p-4 space-y-4 text-xs">
+            <div class="flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4 space-y-3 text-xs">
 
                 <!-- Simulated Resources (Only in 'План' / theoretical mode) -->
-                <div id="calcTheoreticalResourcesBox" class="hidden p-3 rounded-lg bg-purple-500/5 border border-purple-500/25 space-y-2">
+                <div id="calcTheoreticalResourcesBox" class="hidden p-2.5 rounded-lg bg-purple-500/5 border border-purple-500/25 space-y-2">
                     <div class="flex items-center justify-between">
                         <span class="text-[11px] font-semibold text-purple-400">Симуляція ресурсів (нова пігулка 8 год)</span>
                     </div>
-                    <div class="grid grid-cols-2 gap-2.5">
+                    <div class="grid grid-cols-2 gap-2">
                         <div>
                             <div class="flex items-center justify-between mb-1">
                                 <label class="text-[10px] font-medium text-ui-secondary uppercase">HP</label>
@@ -476,125 +476,134 @@
                     </div>
                 </div>
 
-                <!-- Parameters Section -->
-                <div class="ui-card rounded-lg p-3 space-y-3">
-                    <!-- Target Damage + Presets -->
-                    <div class="space-y-1.5">
-                        <div class="flex items-center justify-between">
-                            <label class="text-[11px] font-medium text-ui-secondary uppercase">Бажана шкода</label>
-                            <span id="calcTargetHint" class="text-[11px] font-medium text-emerald-400 tabular-nums">= 2 000 000 шкоди</span>
-                        </div>
-                        <div class="relative">
-                            <input type="text" inputmode="decimal" id="calcTargetInput" class="ui-input w-full h-9 rounded-md px-3 pr-8 text-sm font-bold tabular-nums" placeholder="2" oninput="onCalcTargetInput(this.value)">
-                            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-ui-muted text-xs font-bold">M</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-                            <button type="button" onclick="setCalcTarget(0.5)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">0.5M</button>
-                            <button type="button" onclick="setCalcTarget(1)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">1M</button>
-                            <button type="button" onclick="setCalcTarget(2)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">2M</button>
-                            <button type="button" onclick="setCalcTarget(3.4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">3.4M</button>
-                            <button type="button" onclick="setCalcTarget(4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">4M</button>
-                            <button type="button" onclick="setCalcTarget(6)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">6M</button>
-                            <button type="button" onclick="setCalcTarget(10)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">10M</button>
-                            <button type="button" onclick="setCalcTarget(20)" class="ui-chip h-7 px-2 text-[11px] tabular-nums">20M</button>
-                        </div>
-                    </div>
+                <!-- Collapsible Parameters Section (Collapsed by default on mobile < 768px) -->
+                <details id="calcParamsDetails" class="ui-card rounded-lg group">
+                    <summary class="px-3 py-2 cursor-pointer select-none flex items-center justify-between gap-2 text-xs">
+                        <span id="calcParamsSummary" class="font-medium text-ui-primary tabular-nums truncate">2M • 84% • Авто</span>
+                        <span class="text-[11px] font-medium text-ui-secondary shrink-0 flex items-center gap-1">
+                            <span>Змінити</span>
+                            <i class="fa-solid fa-chevron-down text-[10px] group-open:rotate-180 transition-transform"></i>
+                        </span>
+                    </summary>
 
-                    <!-- Battle Bonus + Presets -->
-                    <div class="space-y-1.5 pt-2.5 border-t border-ui">
-                        <label class="text-[11px] font-medium text-ui-secondary uppercase block">Бонус битви</label>
-                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                            <div class="relative w-20 shrink-0">
-                                <input type="number" id="calcBonusInput" min="0" max="300" step="1" class="ui-input w-full h-8 rounded-md px-2 pr-6 text-center text-amber-400 font-bold tabular-nums" placeholder="84" oninput="onCalcBonusInput(this.value)">
-                                <span class="absolute right-2 top-1/2 -translate-y-1/2 text-ui-muted text-[11px]">%</span>
+                    <div class="p-3 pt-2.5 border-t border-ui space-y-3">
+                        <!-- Target Damage + Single-Row Scrollable Presets -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label class="text-[11px] font-medium text-ui-secondary uppercase">Бажана шкода</label>
+                                <span id="calcTargetHint" class="text-[11px] font-medium text-emerald-400 tabular-nums">= 2 000 000 шкоди</span>
                             </div>
-                            <button type="button" id="bonusPresetBtn_50" onclick="setCalcBonus(50)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">50%</button>
-                            <button type="button" id="bonusPresetBtn_65" onclick="setCalcBonus(65)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">65%</button>
-                            <button type="button" id="bonusPresetBtn_80" onclick="setCalcBonus(80)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">80%</button>
-                            <button type="button" id="bonusPresetBtn_84" onclick="setCalcBonus(84)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">84%</button>
-                            <button type="button" id="bonusPresetBtn_100" onclick="setCalcBonus(100)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums">100%</button>
-                        </div>
-                    </div>
-
-                    <!-- Weapon, Food, Ammo Selectors -->
-                    <div class="space-y-2 pt-2.5 border-t border-ui">
-                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcWeaponSelector">
-                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Зброя</span>
-                            <button type="button" onclick="setCalcWeapon('auto')" id="weaponBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
-                            <button type="button" onclick="setCalcWeapon('sniper')" id="weaponBtn_sniper" class="ui-chip h-7 px-2.5 text-[11px]">Снайперка</button>
-                            <button type="button" onclick="setCalcWeapon('tank')" id="weaponBtn_tank" class="ui-chip h-7 px-2.5 text-[11px]">Танк</button>
-                            <button type="button" onclick="setCalcWeapon('rifle')" id="weaponBtn_rifle" class="ui-chip h-7 px-2.5 text-[11px]">Гвинтівка</button>
-                        </div>
-
-                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcFoodSelector">
-                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Їжа</span>
-                            <button type="button" onclick="setCalcFood('auto')" id="foodBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
-                            <button type="button" onclick="setCalcFood('steak')" id="foodBtn_steak" class="ui-chip h-7 px-2.5 text-[11px]">Стейки</button>
-                            <button type="button" onclick="setCalcFood('cookedFish')" id="foodBtn_cookedFish" class="ui-chip h-7 px-2.5 text-[11px]">Риба</button>
-                        </div>
-
-                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcAmmoSelector">
-                            <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Набої</span>
-                            <button type="button" onclick="setCalcAmmo('auto')" id="ammoBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active">Авто</button>
-                            <button type="button" onclick="setCalcAmmo('lightAmmo')" id="ammoBtn_lightAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+10%</button>
-                            <button type="button" onclick="setCalcAmmo('ammo')" id="ammoBtn_ammo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+20%</button>
-                            <button type="button" onclick="setCalcAmmo('heavyAmmo')" id="ammoBtn_heavyAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums">+40%</button>
-                        </div>
-                    </div>
-
-                    <!-- Manual Override (Rank / Mastery) & Armor HP -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-ui">
-                        <details class="ui-surface rounded-md p-2">
-                            <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
-                                <span>Ранг / Mastery</span>
-                                <span class="text-[10px] text-emerald-400">✓ з гри</span>
-                            </summary>
-                            <div class="grid grid-cols-2 gap-2 pt-2 mt-2 border-t border-ui">
-                                <div>
-                                    <div class="flex items-center justify-between mb-1">
-                                        <label class="text-[10px] text-ui-muted uppercase">Ранг %</label>
-                                        <span id="calcRankAutoLabel" class="text-[9px] text-emerald-400">✓</span>
-                                    </div>
-                                    <input type="number" id="calcRankBonusInput" min="0" max="500" step="0.5" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcRankBonusInput(this.value)">
-                                </div>
-                                <div>
-                                    <div class="flex items-center justify-between mb-1">
-                                        <label class="text-[10px] text-ui-muted uppercase">Mastery</label>
-                                        <span id="calcPrestigeAutoLabel" class="text-[9px] text-purple-400">✓</span>
-                                    </div>
-                                    <input type="number" id="calcPrestigeInput" min="0" max="20" step="1" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcPrestigeInput(this.value)">
-                                </div>
+                            <div class="relative">
+                                <input type="text" inputmode="decimal" id="calcTargetInput" class="ui-input w-full h-8 rounded-md px-3 pr-8 text-sm font-bold tabular-nums" placeholder="2" oninput="onCalcTargetInput(this.value)">
+                                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-ui-muted text-xs font-bold">M</span>
                             </div>
-                        </details>
+                            <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                                <button type="button" onclick="setCalcTarget(0.5)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">0.5M</button>
+                                <button type="button" onclick="setCalcTarget(1)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">1M</button>
+                                <button type="button" onclick="setCalcTarget(2)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">2M</button>
+                                <button type="button" onclick="setCalcTarget(3.4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">3.4M</button>
+                                <button type="button" onclick="setCalcTarget(4)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">4M</button>
+                                <button type="button" onclick="setCalcTarget(6)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">6M</button>
+                                <button type="button" onclick="setCalcTarget(10)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">10M</button>
+                                <button type="button" onclick="setCalcTarget(20)" class="ui-chip h-7 px-2 text-[11px] tabular-nums shrink-0">20M</button>
+                            </div>
+                        </div>
 
-                        <details class="ui-surface rounded-md p-2">
-                            <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
-                                <span>Калькулятор броні</span>
-                                <span id="armorCalcSummaryHp" class="text-[10px] text-emerald-400 tabular-nums">— HP/уд.</span>
-                            </summary>
-                            <div class="space-y-2 pt-2 mt-2 border-t border-ui">
-                                <div class="grid grid-cols-3 gap-1.5">
+                        <!-- Battle Bonus + Presets (no duplicate 84% button) -->
+                        <div class="space-y-1.5 pt-2.5 border-t border-ui">
+                            <label class="text-[11px] font-medium text-ui-secondary uppercase block">Бонус битви</label>
+                            <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
+                                <div class="relative w-20 shrink-0">
+                                    <input type="number" id="calcBonusInput" min="0" max="300" step="1" class="ui-input w-full h-8 rounded-md px-2 pr-6 text-center text-amber-400 font-bold tabular-nums" placeholder="84" oninput="onCalcBonusInput(this.value)">
+                                    <span class="absolute right-2 top-1/2 -translate-y-1/2 text-ui-muted text-[11px]">%</span>
+                                </div>
+                                <button type="button" id="bonusPresetBtn_50" onclick="setCalcBonus(50)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums shrink-0">50%</button>
+                                <button type="button" id="bonusPresetBtn_65" onclick="setCalcBonus(65)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums shrink-0">65%</button>
+                                <button type="button" id="bonusPresetBtn_80" onclick="setCalcBonus(80)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums shrink-0">80%</button>
+                                <button type="button" id="bonusPresetBtn_100" onclick="setCalcBonus(100)" class="ui-chip h-8 px-2.5 text-[11px] tabular-nums shrink-0">100%</button>
+                            </div>
+                        </div>
+
+                        <!-- Weapon, Food, Ammo Selectors -->
+                        <div class="space-y-2 pt-2.5 border-t border-ui">
+                            <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcWeaponSelector">
+                                <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Зброя</span>
+                                <button type="button" onclick="setCalcWeapon('auto')" id="weaponBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active shrink-0">Авто</button>
+                                <button type="button" onclick="setCalcWeapon('sniper')" id="weaponBtn_sniper" class="ui-chip h-7 px-2.5 text-[11px] shrink-0">Снайперка</button>
+                                <button type="button" onclick="setCalcWeapon('tank')" id="weaponBtn_tank" class="ui-chip h-7 px-2.5 text-[11px] shrink-0">Танк</button>
+                                <button type="button" onclick="setCalcWeapon('rifle')" id="weaponBtn_rifle" class="ui-chip h-7 px-2.5 text-[11px] shrink-0">Гвинтівка</button>
+                            </div>
+
+                            <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcFoodSelector">
+                                <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Їжа</span>
+                                <button type="button" onclick="setCalcFood('auto')" id="foodBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active shrink-0">Авто</button>
+                                <button type="button" onclick="setCalcFood('steak')" id="foodBtn_steak" class="ui-chip h-7 px-2.5 text-[11px] shrink-0">Стейки</button>
+                                <button type="button" onclick="setCalcFood('cookedFish')" id="foodBtn_cookedFish" class="ui-chip h-7 px-2.5 text-[11px] shrink-0">Риба</button>
+                            </div>
+
+                            <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" id="calcAmmoSelector">
+                                <span class="text-[10px] font-medium text-ui-muted uppercase w-14 shrink-0">Набої</span>
+                                <button type="button" onclick="setCalcAmmo('auto')" id="ammoBtn_auto" class="ui-chip h-7 px-2.5 text-[11px] active shrink-0">Авто</button>
+                                <button type="button" onclick="setCalcAmmo('lightAmmo')" id="ammoBtn_lightAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums shrink-0">+10%</button>
+                                <button type="button" onclick="setCalcAmmo('ammo')" id="ammoBtn_ammo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums shrink-0">+20%</button>
+                                <button type="button" onclick="setCalcAmmo('heavyAmmo')" id="ammoBtn_heavyAmmo" class="ui-chip h-7 px-2.5 text-[11px] tabular-nums shrink-0">+40%</button>
+                            </div>
+                        </div>
+
+                        <!-- Manual Override (Rank / Mastery) & Armor HP -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-ui">
+                            <details class="ui-surface rounded-md p-2">
+                                <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
+                                    <span>Ранг / Mastery</span>
+                                    <span class="text-[10px] text-emerald-400">✓ з гри</span>
+                                </summary>
+                                <div class="grid grid-cols-2 gap-2 pt-2 mt-2 border-t border-ui">
                                     <div>
-                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Бронік</label>
-                                        <input type="number" id="armorCalcChest" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                        <div class="flex items-center justify-between mb-1">
+                                            <label class="text-[10px] text-ui-muted uppercase">Ранг %</label>
+                                            <span id="calcRankAutoLabel" class="text-[9px] text-emerald-400">✓</span>
+                                        </div>
+                                        <input type="number" id="calcRankBonusInput" min="0" max="500" step="0.5" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcRankBonusInput(this.value)">
                                     </div>
                                     <div>
-                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Штани</label>
-                                        <input type="number" id="armorCalcPants" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
-                                    </div>
-                                    <div>
-                                        <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Скіл</label>
-                                        <input type="number" id="armorCalcSkillArmor" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                        <div class="flex items-center justify-between mb-1">
+                                            <label class="text-[10px] text-ui-muted uppercase">Mastery</label>
+                                            <span id="calcPrestigeAutoLabel" class="text-[9px] text-purple-400">✓</span>
+                                        </div>
+                                        <input type="number" id="calcPrestigeInput" min="0" max="20" step="1" class="ui-input w-full h-7 rounded px-2 text-center font-semibold tabular-nums" oninput="onCalcPrestigeInput(this.value)">
                                     </div>
                                 </div>
-                                <div class="flex items-center justify-between text-[10px] tabular-nums text-ui-secondary">
-                                    <span id="armorCalcResArmor">0 · 0%</span>
-                                    <span id="armorCalcResHp" class="font-bold text-emerald-400">— /уд.</span>
+                            </details>
+
+                            <details class="ui-surface rounded-md p-2">
+                                <summary class="cursor-pointer text-[11px] font-medium text-ui-secondary hover:text-ui-primary flex items-center justify-between select-none">
+                                    <span>Калькулятор броні</span>
+                                    <span id="armorCalcSummaryHp" class="text-[10px] text-emerald-400 tabular-nums">— HP/уд.</span>
+                                </summary>
+                                <div class="space-y-2 pt-2 mt-2 border-t border-ui">
+                                    <div class="grid grid-cols-3 gap-1.5">
+                                        <div>
+                                            <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Бронік</label>
+                                            <input type="number" id="armorCalcChest" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                        </div>
+                                        <div>
+                                            <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Штани</label>
+                                            <input type="number" id="armorCalcPants" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                        </div>
+                                        <div>
+                                            <label class="text-[9px] text-ui-muted uppercase block mb-0.5">Скіл</label>
+                                            <input type="number" id="armorCalcSkillArmor" min="0" step="1" class="ui-input w-full h-7 rounded px-1.5 text-center tabular-nums" oninput="recalcArmorHpWidget()">
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center justify-between text-[10px] tabular-nums text-ui-secondary">
+                                        <span id="armorCalcResArmor">0 · 0%</span>
+                                        <span id="armorCalcResHp" class="font-bold text-emerald-400">— /уд.</span>
+                                    </div>
                                 </div>
-                            </div>
-                        </details>
+                            </details>
+                        </div>
                     </div>
-                </div>
+                </details>
 
                 <!-- Status Banner -->
                 <div id="calcStatusBanner" class="ui-surface rounded-lg px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"></div>
@@ -646,13 +655,13 @@
                 </details>
             </div>
 
-            <!-- Sheet Footer -->
-            <div class="px-4 py-3 border-t border-ui bg-ui-card shrink-0">
-                <button type="button" onclick="saveCurrentTarget()" id="btnSaveTarget" class="ui-btn-primary w-full min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
+            <!-- Sheet Footer (Compact on mobile) -->
+            <div class="px-3 sm:px-4 py-2 sm:py-2.5 border-t border-ui bg-ui-card shrink-0">
+                <button type="button" onclick="saveCurrentTarget()" id="btnSaveTarget" class="ui-btn-primary w-full min-h-[40px] sm:min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
                     <i class="fa-solid fa-floppy-disk"></i>
                     <span>Зберегти ціль і закрити</span>
                 </button>
-                <button type="button" onclick="closeTargetCalculator()" id="btnCloseTheoretical" class="hidden ui-btn w-full min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
+                <button type="button" onclick="closeTargetCalculator()" id="btnCloseTheoretical" class="hidden ui-btn w-full min-h-[40px] sm:min-h-[44px] rounded-lg text-xs flex items-center justify-center gap-2">
                     <i class="fa-solid fa-xmark"></i>
                     <span>Закрити симулятор</span>
                 </button>
