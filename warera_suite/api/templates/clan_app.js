@@ -827,12 +827,12 @@ function openTargetCalculator(username, mode = 'realtime') {
     document.getElementById('calcHungerBadge').innerText = `Голод: ${Number((m.hunger_curr ?? 0).toFixed(1))}/${Number((m.hunger_max ?? 0).toFixed(1))}`;
 
     activeCalcTarget = m.target_damage || 2000000;
-    activeCalcBonus = m.target_battle_bonus !== undefined ? m.target_battle_bonus : store.get('battleBuff');
+    activeCalcBonus = m.target_battle_bonus ?? store.get('battleBuff') ?? 84;
     activeCalcWeapon = m.target_weapon || 'auto';
     activeCalcFood = m.target_food || 'auto';
     activeCalcAmmo = m.target_ammo || 'auto';
-    activeCalcPrestige = m.target_prestige !== undefined ? m.target_prestige : (m.mastery_points ?? m.prestige ?? 0);
-    activeCalcRankBonus = m.target_rank_bonus !== undefined ? m.target_rank_bonus : (m.military_rank_bonus_pct || 0);
+    activeCalcPrestige = m.target_prestige ?? m.mastery_points ?? m.prestige ?? 0;
+    activeCalcRankBonus = m.target_rank_bonus ?? m.military_rank_bonus_pct ?? 0;
     activeCalcHealth = Math.round(m.health_max || m.health_curr || 100);
     activeCalcHunger = Number((m.hunger_max || m.hunger_curr || 10).toFixed(1));
 
