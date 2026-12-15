@@ -384,6 +384,12 @@ class BattleSniperWorker:
         if users_with_contracts:
             await _cleanup_finished_list(users_with_contracts, self.subscribers_db.remove_user_contract_battle, "Контракти", "menu_auctions")
 
+        active_battle_ids = {
+            b.get("battleId") for b in battles
+            if b.get("battleId") and b.get("timing", {}).get("status") != "finished"
+        }
+        self.subscribers_db.cleanup_ignored_battles(active_battle_ids)
+
         # Find all battles in the sniper window with purple drops (round or battle level)
         sniper_candidates = []
         active_round_keys = set()
@@ -581,6 +587,8 @@ class BattleSniperWorker:
                 if a.get("expiresAt") and float(a.get("timeRemainingSec", 0) or 0) <= 0:
                     continue
                 a_bid = a.get("battleId")
+                if a_bid and self.subscribers_db.is_battle_ignored(a_bid):
+                    continue
                 a_side = a.get("side", "")
                 budget = float(a.get("budget", 0.0) or 0.0)
                 rate = float(a.get("ratePer1k", 0.0) or 0.0)
@@ -607,7 +615,10 @@ class BattleSniperWorker:
                     auction_markup = {
                         "inline_keyboard": [
                             [{"text": "📝 Відкрити аукціон у грі ↗", "url": url}],
-                            [{"text": "✅ Я зробив ставку", "callback_data": f"auction_claim_{a_id}"}],
+                            [
+                                {"text": "✅ Я зробив ставку", "callback_data": f"auction_claim_{a_id}"},
+                                {"text": "🚫 Ігнорувати битву", "callback_data": f"auction_ignore_{a_bid}"},
+                            ],
                         ]
                     }
                     try:
@@ -644,7 +655,11 @@ class BattleSniperWorker:
                 self.priority_orders = []
                 await self._broadcast_contract_won(active_contract)
             else:
-                self.priority_orders = await self.analyzer.get_priority_country_orders()
+                raw_orders = await self.analyzer.get_priority_country_orders()
+                self.priority_orders = [
+                    o for o in raw_orders
+                    if not self.subscribers_db.is_battle_ignored(o.get("battleId", ""))
+                ]
                 global_cfg = self.subscribers_db.get_global_contract_config()
                 has_orders = bool(self.priority_orders) and bool(global_cfg.get("auto_focus_country_orders", True))
                 manual_ovr = bool(global_cfg.get("manual_override", False))

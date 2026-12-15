@@ -633,6 +633,7 @@ class SubscribersDB:
             "min_budget": 0.0,
             "min_rate_per_1k": 0.0,
             "auction_claims": {},
+            "ignored_battles": [],
         }
         try:
             if self.contract_config_path.exists():
@@ -669,6 +670,48 @@ class SubscribersDB:
         if isinstance(claims, dict):
             return claims.get(str(auction_id))
         return None
+
+    def _save_global_contract_config(self, cfg: Dict[str, Any]) -> None:
+        try:
+            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.contract_config_path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Error saving global contract config: {e}")
+
+    def ignore_battle(self, battle_id: str) -> List[str]:
+        bid = str(battle_id).strip()
+        if not bid:
+            return []
+        cfg = self.get_global_contract_config()
+        ignored = cfg.get("ignored_battles")
+        if not isinstance(ignored, list):
+            ignored = []
+        if bid not in ignored:
+            ignored.append(bid)
+        if len(ignored) > 50:
+            ignored = ignored[-50:]
+        cfg["ignored_battles"] = ignored
+        self._save_global_contract_config(cfg)
+        return ignored
+
+    def is_battle_ignored(self, battle_id: str) -> bool:
+        bid = str(battle_id).strip()
+        if not bid:
+            return False
+        ignored = self.get_global_contract_config().get("ignored_battles")
+        return isinstance(ignored, list) and bid in ignored
+
+    def cleanup_ignored_battles(self, active_battle_ids: set) -> None:
+        cfg = self.get_global_contract_config()
+        ignored = cfg.get("ignored_battles")
+        if not isinstance(ignored, list) or not ignored:
+            return
+        active_strs = {str(x) for x in active_battle_ids if x}
+        cleaned = [b for b in ignored if b in active_strs]
+        if len(cleaned) != len(ignored):
+            cfg["ignored_battles"] = cleaned
+            self._save_global_contract_config(cfg)
 
     def update_global_contract_config(self, **kwargs) -> Dict[str, Any]:
         cfg = self.get_global_contract_config()

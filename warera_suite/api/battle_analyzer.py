@@ -871,12 +871,60 @@ class WarEraBattleAnalyzer:
         active_list.sort(key=lambda x: (not x['hasBounty'], -x['maxBountyRate'], x['regionName']))
         return active_list
 
-    async def get_priority_country_orders(self) -> List[Dict[str, Any]]:
-        """Fetches active Red and Yellow priority country orders with exact battleId and side."""
+    async def _resolve_my_country_id(self) -> Optional[str]:
+        if getattr(self, "_my_country_id", None):
+            return self._my_country_id
+        explicit = getattr(config, "MY_COUNTRY_ID", None)
+        if explicit:
+            self._my_country_id = str(explicit)
+            return self._my_country_id
         try:
+            mu_id = getattr(config, "MY_CLAN_ID", None)
+            if mu_id:
+                mu = await self.client.get_military_unit(mu_id)
+                if isinstance(mu, dict) and mu.get("country"):
+                    self._my_country_id = str(mu["country"])
+                    return self._my_country_id
+        except Exception:
+            pass
+        try:
+            await self.load_metadata()
+            for cid, c in self._countries_cache.items():
+                if "ukrain" in str(c.get("name", "")).lower():
+                    self._my_country_id = str(cid)
+                    return self._my_country_id
+        except Exception:
+            pass
+        return None
+
+    async def get_priority_country_orders(self, raw_battles: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+        """Detects active country orders (Red/Yellow) from battle[side]['countryOrders'] for our country."""
+        try:
+            orders: List[Dict[str, Any]] = []
+            my_country_id = await self._resolve_my_country_id()
+            battles = raw_battles if raw_battles is not None else await self.fetch_active_battles()
+            if my_country_id and battles:
+                for b in battles:
+                    b_id = b.get("_id") or b.get("battleId")
+                    if not b_id:
+                        continue
+                    for side in ("attacker", "defender"):
+                        co = (b.get(side) or {}).get("countryOrders") or []
+                        if my_country_id in co:
+                            orders.append({
+                                "orderId": f"{b_id}_{side}_{my_country_id}",
+                                "battleId": b_id,
+                                "side": side,
+                                "color": "priority",
+                                "colorLabel": "🔴/🟡 Наказ",
+                                "countryId": my_country_id,
+                            })
+            if orders:
+                return orders
+
+            # Fallback: optional battleOrder.getActiveOrders if ever exposed
             data = await self._call_trpc("battleOrder.getActiveOrders", {"json": None})
             items = data.get("items", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-            orders: List[Dict[str, Any]] = []
             for item in items:
                 if not isinstance(item, dict):
                     continue

@@ -282,3 +282,91 @@ async def test_officer_auction_claim_button_and_double_bid_prevention(tmp_path):
         "data": "auction_claim_auc_99",
     })
     assert "Вже зайняв @OfficerOne" in bot.answer_callback.await_args.args[1]
+
+
+@pytest.mark.anyio
+async def test_real_warera_country_orders_in_battle_payload():
+    """Verifies get_priority_country_orders detects our countryId inside battle[side]['countryOrders']."""
+    ba = WarEraBattleAnalyzer()
+    ba._my_country_id = "6813b6d546e731854c7ac865"
+    ba.fetch_active_battles = AsyncMock(return_value=[
+        {
+            "_id": "6b20d2f8edcc1fcc05673889",
+            "attacker": {"countryOrders": ["other_country"]},
+            "defender": {"countryOrders": ["6813b6d546e731854c7ac865", "6873d0ea1758b40e712b5f1f"]},
+        }
+    ])
+    orders = await ba.get_priority_country_orders()
+    assert len(orders) == 1
+    assert orders[0]["battleId"] == "6b20d2f8edcc1fcc05673889"
+    assert orders[0]["side"] == "defender"
+
+
+def test_officer_ignore_battle_disables_turbo_and_cleans_up_on_finish(tmp_path):
+    """Officer clicking '🚫 Ігнорувати битву' excludes battle from TURBO_10S and auctions until battle ends."""
+    import asyncio
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("100", "officer")
+    db._subscribers["100"]["authorized"] = True
+    db.set_contract_officer("100", True)
+    db.register_user("200", "fighter")
+    db._subscribers["200"]["authorized"] = True
+
+    from bot_handlers import handle_callback_query
+
+    bot = MagicMock()
+    bot.subscribers_db = db
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+    bot.send_message = AsyncMock()
+
+    # Non-officer cannot ignore
+    asyncio.run(handle_callback_query(bot, {
+        "id": "cb0",
+        "from": {"id": 200, "username": "fighter"},
+        "data": "auction_ignore_b_green",
+        "message": {"chat": {"id": 200}, "message_id": 10, "text": "Аукціон", "reply_markup": {"inline_keyboard": []}},
+    }))
+    assert not db.is_battle_ignored("b_green")
+
+    # Officer ignores b_green
+    asyncio.run(handle_callback_query(bot, {
+        "id": "cb1",
+        "from": {"id": 100, "username": "officer"},
+        "data": "auction_ignore_b_green",
+        "message": {
+            "chat": {"id": 100},
+            "message_id": 11,
+            "text": "📜 Аукціон контракту",
+            "reply_markup": {"inline_keyboard": [[{"text": "📝 Відкрити", "url": "https://app.warera.io/battle/b_green"}]]},
+        },
+    }))
+    assert db.is_battle_ignored("b_green")
+    assert "Ігноровано:" in bot.edit_message.call_args[0][2]
+
+    # Worker should keep scheduler OFF when the only order is b_green
+    analyzer.has_active_clan_contract = AsyncMock(return_value=None)
+    analyzer.get_priority_country_orders = AsyncMock(return_value=[
+        {"orderId": "o1", "battleId": "b_green", "side": "defender", "color": "priority", "colorLabel": "🔴/🟡 Наказ"}
+    ])
+    analyzer.get_all_battles_intel = AsyncMock(return_value=[
+        {"battleId": "b_green", "timing": {"status": "active", "minutesLeft": 30}, "round": {"id": "r1"}, "roundCutoff": {}, "battleCutoff": {}}
+    ])
+    analyzer.get_active_contract_auctions = AsyncMock(return_value=[
+        {"auctionId": "auc_green", "battleId": "b_green", "side": "defender", "budget": 5000, "ratePer1k": 10, "timeRemainingSec": 120, "expiresAt": "2099-01-01T00:00:00Z"}
+    ])
+    worker._maybe_send_group_ping = AsyncMock()
+    worker._get_clan_potential_damage = AsyncMock(return_value=5_000_000)
+
+    asyncio.run(worker.run_scheduler_tick())
+    assert worker.contract_scheduler_state == "OFF"
+    analyzer.get_active_contract_auctions.assert_not_called()
+
+    # Even if _process_contract_auctions runs directly (e.g. manual_override), ignored battle is skipped
+    asyncio.run(worker._process_contract_auctions())
+    send_alert.assert_not_called()
+
+    # When b_green finishes (absent from active battles), cleanup removes it from ignored_battles
+    analyzer.get_all_battles_intel = AsyncMock(return_value=[])
+    asyncio.run(worker.check_battles_cycle())
+    assert not db.is_battle_ignored("b_green")

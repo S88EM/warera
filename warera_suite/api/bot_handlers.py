@@ -112,6 +112,28 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
         return
 
+    elif data.startswith("auction_ignore_"):
+        if not (bot.subscribers_db.is_contract_officer(chat_id) or bot.subscribers_db.is_admin(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
+            return
+        battle_id = data.replace("auction_ignore_", "", 1)
+        bot.subscribers_db.ignore_battle(battle_id)
+        from datetime import datetime
+        raw_uname = from_user.get("username")
+        officer_disp = f"@{raw_uname}" if raw_uname else (from_user.get("first_name") or chat_id)
+        time_str = datetime.now().strftime("%H:%M")
+        await bot.answer_callback(cb_id, "🚫 Битву виключено з моніторингу до кінця бою")
+        if msg_id:
+            orig_text = message.get("text") or ""
+            if "🚫 Ігноровано:" not in orig_text:
+                updated_text = f"{orig_text}\n\n🚫 <b>Ігноровано:</b> {officer_disp} о {time_str} (до кінця бою)"
+            else:
+                updated_text = orig_text
+            old_kb = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+            url_rows = [row for row in old_kb if any("url" in btn for btn in row)]
+            await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
+        return
+
     elif data == "menu_auctions":
         if not bot.subscribers_db.is_admin(chat_id):
             await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
