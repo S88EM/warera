@@ -352,9 +352,9 @@ def test_simulate_combat_metrics_hand_calculated_damage_armor_and_dodge():
     # sim_atk = (100 + 120 + 40) * 1.25 (rank) * 1.20 (ammo) * 1.60 (pill) = 260 * 2.4 = 624.0
     # hit_dmg = 624.0 * (1 + 0.50 * 1.60) = 624.0 * 1.80 = 1123.2
     # avg_dmg_per_hit = 1123.2 * 1.84 (84% battle bonus) = 2066.688
-    # Armor = 20 + 20 + 20 = 60 -> reduction = 60 / 100 = 0.60
+    # Armor = 20 + 20 + 20 = 60 -> reduction = 60 / (60 + 32) = 60 / 92 (~0.652174)
     # Dodge = 10 + 30 = 40 -> dodge_fraction = 40 / 80 = 0.50
-    # hp_cost_per_hit = max(0.50, 10.0 * (1 - 0.60) * (1 - 0.50)) = 2.0
+    # hp_cost_per_hit = max(0.50, 10.0 * (1 - 60/92) * (1 - 0.50)) = 1.7391304
     # hits_per_armor_set = 100 * (1 + 40 / 40) = 200.0
     avg_dmg, hp_cost, armor_hits, dodge_frac, armor_red, eff_prec = GearOptimizer._simulate_combat_metrics(
         base_atk=100.0,
@@ -376,10 +376,10 @@ def test_simulate_combat_metrics_hand_calculated_damage_armor_and_dodge():
         pill_mult=1.60,
     )
     assert avg_dmg == pytest.approx(2066.688, rel=1e-5)
-    assert hp_cost == pytest.approx(2.0, rel=1e-5)
+    assert hp_cost == pytest.approx(10.0 * (1.0 - 60.0 / 92.0) * 0.50, rel=1e-5)
     assert armor_hits == pytest.approx(200.0, rel=1e-5)
     assert dodge_frac == pytest.approx(0.50, rel=1e-5)
-    assert armor_red == pytest.approx(0.60, rel=1e-5)
+    assert armor_red == pytest.approx(60.0 / 92.0, rel=1e-5)
     assert eff_prec == pytest.approx(1.0, rel=1e-5)
 
 

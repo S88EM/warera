@@ -135,7 +135,7 @@ class GearOptimizer:
 
         total_raw_armor = curr_armor_stat + c_arm + p_arm
         total_raw_dodge = curr_dodge_stat + b_ddg
-        armor_reduction = (total_raw_armor / (total_raw_armor + 40.0)) if total_raw_armor > 0 else 0.0
+        armor_reduction = (total_raw_armor / (total_raw_armor + 32.0)) if total_raw_armor > 0 else 0.0
         dodge_fraction = (total_raw_dodge / (total_raw_dodge + 40.0)) if total_raw_dodge > 0 else 0.0
         hp_cost_per_hit = max(0.50, 10.0 * (1.0 - armor_reduction) * (1.0 - dodge_fraction))
         hits_per_armor_set = max(100.0, 100.0 * (1.0 + total_raw_dodge / 40.0))
