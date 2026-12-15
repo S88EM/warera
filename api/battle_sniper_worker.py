@@ -110,30 +110,83 @@ class BattleSniperWorker:
         except Exception as e:
             logger.error(f"Failed to send group ping for {cid}: {e}")
 
-    async def _get_clan_potential_damage(self) -> Optional[int]:
-        """Fetches current possible clan damage from clan_analyzer (with fresh & stale cache fallback)."""
+    async def _get_clan_report(self) -> Optional[Dict[str, Any]]:
+        """Fetches full clan report from clan_analyzer (with 5-min fresh & stale cache fallback)."""
         cached = None
         try:
             from clan_analyzer import WarEraClanAnalyzer, _CLAN_CACHE, _CLAN_CACHE_TIME
             cached = _CLAN_CACHE.get("default")
             cached_t = _CLAN_CACHE_TIME.get("default", 0)
             if cached and (time.time() - cached_t) < 300:
-                val = cached.get("summary", {}).get("clan_pill_available_salvo")
-                return int(val) if val is not None else None
+                return cached
             analyzer = WarEraClanAnalyzer()
             try:
-                res = await analyzer.analyze_clan()
-                val = res.get("summary", {}).get("clan_pill_available_salvo")
-                return int(val) if val is not None else None
+                return await analyzer.analyze_clan()
             finally:
                 await analyzer.close()
         except Exception as e:
-            logger.debug(f"Could not fetch clan potential damage: {e}")
-            if isinstance(cached, dict):
-                val = cached.get("summary", {}).get("clan_pill_available_salvo")
-                if val is not None:
-                    return int(val)
+            logger.debug(f"Could not fetch clan report: {e}")
+            return cached if isinstance(cached, dict) else None
+
+    async def _get_clan_potential_damage(self) -> Optional[int]:
+        """Fetches current possible clan damage from clan_analyzer (with fresh & stale cache fallback)."""
+        report = await self._get_clan_report()
+        if isinstance(report, dict):
+            val = report.get("summary", {}).get("clan_pill_available_salvo")
+            return int(val) if val is not None else None
+        return None
+
+    @staticmethod
+    def compute_salvo_for_horizon(
+        clan_report: Optional[Dict[str, Any]],
+        horizon_minutes: Optional[float],
+        now_utc: Optional[Any] = None,
+    ) -> Optional[int]:
+        """Estimates clan damage achievable within `horizon_minutes` (until round end)."""
+        if not isinstance(clan_report, dict) or horizon_minutes is None:
             return None
+        members = clan_report.get("members")
+        if not isinstance(members, list):
+            return None
+        from datetime import datetime, timedelta, timezone
+        now = now_utc or datetime.now(timezone.utc)
+        horizon_h = max(0.0, float(horizon_minutes) / 60.0)
+        round_end = now + timedelta(hours=horizon_h)
+        total = 0
+
+        for m in members:
+            if not isinstance(m, dict) or m.get("build_type") not in ("WAR", "HYBRID"):
+                continue
+            status = m.get("pill_status")
+            if status == "ACTIVE":
+                instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
+                regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
+                rem_h = float(m.get("pill_remaining_hours", 0) or 0)
+                frac = min(1.0, horizon_h / rem_h) if rem_h > 0 else 0.0
+                total += round(instant + regen * frac)
+            elif status == "READY":
+                instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
+                regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
+                frac = min(1.0, horizon_h / 7.5)
+                total += round(instant + regen * frac)
+            elif status == "COOLDOWN":
+                debuff_end_at = m.get("debuff_end_at")
+                if not debuff_end_at:
+                    continue
+                try:
+                    deb_dt = datetime.fromisoformat(str(debuff_end_at).replace("Z", "+00:00"))
+                    if deb_dt.tzinfo is None:
+                        deb_dt = deb_dt.replace(tzinfo=timezone.utc)
+                    if deb_dt <= round_end:
+                        wait_h = max(0.0, (deb_dt - now).total_seconds() / 3600.0)
+                        avail_h = max(0.0, horizon_h - wait_h)
+                        start_dmg = float(m.get("start_salvo_dmg", 0) or 0)
+                        regen_dmg = float(m.get("regen_salvo_dmg", 0) or 0)
+                        total += round(start_dmg + regen_dmg * min(1.0, avail_h / 7.5))
+                except Exception:
+                    continue
+
+        return total
 
     async def _check_pill_regen_overflow(self):
         """Hourly check at XX:55 for HP and Hunger regen overflow under active pill (no debuff)."""
@@ -239,6 +292,7 @@ class BattleSniperWorker:
         auction: Dict[str, Any],
         clan_potential_dmg: Optional[int] = None,
         order_color_label: Optional[str] = None,
+        round_salvo_dmg: Optional[int] = None,
     ) -> str:
         reg = auction.get("region", "Невідомий регіон")
         btype = "Війна" if auction.get("type") == "war" else "Повстання"
@@ -252,23 +306,38 @@ class BattleSniperWorker:
         secs_left = max(0, int(auction.get("timeRemainingSec", 0) % 60))
         time_left_str = f"~{mins_left} хв {secs_left} с" if mins_left > 0 else f"{secs_left} с"
 
-        if clan_potential_dmg is not None:
-            if min_dmg > 0 and clan_potential_dmg >= min_dmg:
-                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code> ✅"
+        round_eta_mins = auction.get("roundEtaMinutes")
+        effective_salvo = round_salvo_dmg if round_salvo_dmg is not None else clan_potential_dmg
+
+        if effective_salvo is not None:
+            if min_dmg > 0 and effective_salvo >= min_dmg:
+                badge = "✅"
             elif min_dmg > 0:
-                diff = min_dmg - clan_potential_dmg
-                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code> ⚠️ (бракує {self.format_dmg(diff)})"
+                diff = min_dmg - effective_salvo
+                badge = f"⚠️ (бракує {self.format_dmg(diff)})"
             else:
-                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code>"
+                badge = ""
+
+            if round_salvo_dmg is not None and round_eta_mins is not None:
+                eta_m = max(0, int(round(float(round_eta_mins))))
+                if eta_m >= 60:
+                    h, m_rem = divmod(eta_m, 60)
+                    eta_lbl = f"~{h} год" if m_rem == 0 else f"~{h} год {m_rem} хв"
+                else:
+                    eta_lbl = f"~{eta_m} хв"
+                reset_note = f" (до 02:00: ~{self.format_dmg(clan_potential_dmg)})" if clan_potential_dmg is not None else ""
+                salvo_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(round_salvo_dmg)}</code> {badge}{reset_note}".strip()
+            else:
+                salvo_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(clan_potential_dmg)}</code> {badge}".strip()
         else:
-            clan_dmg_str = "<i>тимчасово недоступно</i>"
+            salvo_line = "⚔️ Залп клану: <i>тимчасово недоступно</i>"
 
         order_prefix = f"{order_color_label} • " if order_color_label else ""
         lines = [
             f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • Р#{r_num})",
             f"🛡 {side_label} ({country}) • ⏱ {time_left_str}",
             f"💰 {budget:,.0f} 🪙 ({rate} 🪙/1k) • 🎯 Вимога: <code>{self.format_dmg(min_dmg)}</code> шкоди".replace(",", " "),
-            f"⚔️ Залп клану: {clan_dmg_str}",
+            salvo_line,
         ]
         return "\n".join(lines)
 
@@ -582,6 +651,7 @@ class BattleSniperWorker:
             active_auctions = await self.analyzer.get_active_contract_auctions()
             active_auction_ids = {a["auctionId"] for a in active_auctions if a.get("auctionId")}
             clan_potential_dmg = await self._get_clan_potential_damage() if active_auctions else None
+            clan_report = await self._get_clan_report() if active_auctions else None
 
             for a in active_auctions:
                 a_id = a.get("auctionId")
@@ -611,8 +681,12 @@ class BattleSniperWorker:
                         continue
 
                     if cached_auction_msg is None:
+                        round_salvo = self.compute_salvo_for_horizon(clan_report, a.get("roundEtaMinutes"))
                         cached_auction_msg = self.build_auction_alert_message(
-                            a, clan_potential_dmg=clan_potential_dmg, order_color_label=order_color_label
+                            a,
+                            clan_potential_dmg=clan_potential_dmg,
+                            order_color_label=order_color_label,
+                            round_salvo_dmg=round_salvo,
                         )
 
                     auction_markup = {

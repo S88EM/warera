@@ -521,3 +521,69 @@ async def test_officer_contract_won_button_pauses_auctions_and_auto_resumes_on_b
         "message": {"chat": {"id": "off_1"}, "message_id": 56, "text": "🏆 Контракт взято", "reply_markup": {"inline_keyboard": []}},
     })
     assert db.is_contract_paused() is False
+
+
+def test_compute_salvo_for_horizon_and_auction_message_formatting():
+    """Horizon salvo scales regen to roundEtaMinutes and includes both horizon and 02:00 salvo in alert."""
+    now = datetime(2026, 12, 15, 16, 0, 0, tzinfo=timezone.utc)
+    clan_report = {
+        "summary": {"clan_pill_available_salvo": 36_919_962},
+        "members": [
+            # ACTIVE with 6h left, 1M instant + 3M regen -> in 2h (120m): 1M + 3M * (2/6) = 2M
+            {
+                "build_type": "WAR",
+                "pill_status": "ACTIVE",
+                "pill_instant_fish_dmg": 1_000_000,
+                "pill_regen_fish_dmg": 3_000_000,
+                "pill_remaining_hours": 6.0,
+            },
+            # READY -> 1.5M start + 7.5M regen over 7.5h -> in 2h: 1.5M + 7.5M * (2/7.5) = 3.5M
+            {
+                "build_type": "HYBRID",
+                "pill_status": "READY",
+                "pill_instant_fish_dmg": 1_500_000,
+                "pill_regen_fish_dmg": 7_500_000,
+            },
+            # COOLDOWN ending in 3h (after 2h round) -> 0
+            {
+                "build_type": "WAR",
+                "pill_status": "COOLDOWN",
+                "debuff_end_at": (now + timedelta(hours=3)).isoformat(),
+                "start_salvo_dmg": 2_000_000,
+                "regen_salvo_dmg": 3_000_000,
+            },
+            # ECO -> excluded
+            {
+                "build_type": "ECO",
+                "pill_status": "READY",
+                "pill_instant_fish_dmg": 9_000_000,
+                "pill_regen_fish_dmg": 0,
+            },
+        ],
+    }
+
+    horizon_salvo = BattleSniperWorker.compute_salvo_for_horizon(clan_report, 120, now_utc=now)
+    assert horizon_salvo == 5_500_000
+
+    worker = BattleSniperWorker()
+    msg = worker.build_auction_alert_message(
+        {
+            "region": "Almaty",
+            "type": "resistance",
+            "side": "defender",
+            "flag": "🇳🇱",
+            "country": "Netherlands",
+            "budget": 250,
+            "minimumDamage": 5_000_000,
+            "ratePer1k": 0.05,
+            "roundNumber": 1,
+            "timeRemainingSec": 289,
+            "roundEtaMinutes": 120,
+        },
+        clan_potential_dmg=36_919_962,
+        round_salvo_dmg=horizon_salvo,
+    )
+    assert "Залп за ~2 год:" in msg
+    assert "~5 500 000" in msg
+    assert "✅" in msg
+    assert "до 02:00: ~36 919 962" in msg

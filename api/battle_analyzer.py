@@ -804,6 +804,7 @@ class WarEraBattleAnalyzer:
                     'expiresAt': expires_at_str,
                     'createdAt': created_at_str,
                     'bidsCount': len(a.get('bids', [])),
+                    'roundEtaMinutes': (b_info.get('timing') or {}).get('minutesLeft'),
                     'wareraUrl': b_info.get('wareraUrl', f"https://app.warera.io/battle/{b_id}"),
                 })
 
