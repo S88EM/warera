@@ -964,25 +964,13 @@ class WarEraBattleAnalyzer:
             return None
         try:
             contract = None
-            if hasattr(self.client, "get_mercenary_contracts"):
-                contracts = await self.client.get_mercenary_contracts(target_mu_id)
-                for item in contracts:
-                    if not isinstance(item, dict):
-                        continue
-                    status = str(item.get("status") or "").strip().lower()
-                    if item.get("isCompleted") or item.get("endedAt") or status in ("completed", "ended", "cancelled", "expired"):
-                        continue
-                    contract = item
-                    break
-
-            if not contract:
-                data = await self._call_trpc("mercenaryContract.getActiveContract", {"muId": target_mu_id})
-                if isinstance(data, dict) and (data.get("_id") or data.get("contractId") or data.get("battle")):
-                    contract = data
-                elif isinstance(data, dict) and isinstance(data.get("contract"), dict):
-                    contract = data["contract"]
-                elif isinstance(data, list) and data and isinstance(data[0], dict):
-                    contract = data[0]
+            data = await self._call_trpc("mercenaryContract.getActiveContract", {"muId": target_mu_id})
+            if isinstance(data, dict) and (data.get("_id") or data.get("contractId") or data.get("battle")):
+                contract = data
+            elif isinstance(data, dict) and isinstance(data.get("contract"), dict):
+                contract = data["contract"]
+            elif isinstance(data, list) and data and isinstance(data[0], dict):
+                contract = data[0]
 
             if not contract:
                 mu = await self.client.get_military_unit(target_mu_id)

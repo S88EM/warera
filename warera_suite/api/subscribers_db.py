@@ -8,7 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Set
 from datetime import datetime, timezone
 
 import config
@@ -650,6 +650,8 @@ class SubscribersDB:
             "min_rate_per_1k": 0.0,
             "auction_claims": {},
             "ignored_battles": [],
+            "contract_paused": False,
+            "paused_battle_id": None,
         }
         try:
             if self.contract_config_path.exists():
@@ -729,11 +731,41 @@ class SubscribersDB:
             cfg["ignored_battles"] = cleaned
             self._save_global_contract_config(cfg)
 
+    def is_contract_paused(self) -> bool:
+        return bool(self.get_global_contract_config().get("contract_paused", False))
+
+    def set_contract_paused(self, paused: bool, battle_id: Optional[str] = None) -> bool:
+        if paused:
+            self.update_global_contract_config(
+                contract_paused=True,
+                paused_battle_id=str(battle_id).strip() if battle_id else None,
+                manual_override=False,
+            )
+        else:
+            self.update_global_contract_config(
+                contract_paused=False,
+                paused_battle_id=None,
+            )
+        return bool(paused)
+
+    def cleanup_contract_pause(self, active_battle_ids: Set[str]) -> bool:
+        cfg = self.get_global_contract_config()
+        if not cfg.get("contract_paused", False):
+            return False
+        paused_bid = cfg.get("paused_battle_id")
+        if paused_bid and str(paused_bid) not in active_battle_ids:
+            self.set_contract_paused(False)
+            return True
+        return False
+
     def update_global_contract_config(self, **kwargs) -> Dict[str, Any]:
         cfg = self.get_global_contract_config()
-        for k in ("auto_focus_country_orders", "manual_override"):
+        for k in ("auto_focus_country_orders", "manual_override", "contract_paused"):
             if k in kwargs:
                 cfg[k] = bool(kwargs[k])
+        if "paused_battle_id" in kwargs:
+            val = kwargs["paused_battle_id"]
+            cfg["paused_battle_id"] = str(val).strip() if val else None
         for k in ("min_budget", "min_rate_per_1k"):
             if k in kwargs:
                 cfg[k] = max(0.0, float(kwargs[k]))

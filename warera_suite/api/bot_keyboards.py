@@ -146,6 +146,7 @@ def build_auctions_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
     min_rate = float(cfg.get("min_rate_per_1k", 0.0) or 0.0)
     auto_orders = bool(cfg.get("auto_focus_country_orders", True))
     manual_ovr = bool(cfg.get("manual_override", False))
+    contract_paused = bool(cfg.get("contract_paused", False))
 
     budget_btn = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "Всі"
     rate_btn = f"≥ {min_rate:g} 🪙/1k" if min_rate > 0 else "Всі"
@@ -157,6 +158,9 @@ def build_auctions_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
         [
             {"text": f"🎯 Авто-накази: {'🟢 ВКЛ' if auto_orders else '🔴 ВИКЛ'}", "callback_data": "admin_toggle_auto_orders"},
             {"text": f"⚡ Турбо (ручн.): {'🟢 ВКЛ' if manual_ovr else '🔴 ВИКЛ'}", "callback_data": "admin_toggle_manual_turbo"},
+        ],
+        [
+            {"text": f"🏆 Контракт взято (пауза): {'🟢 ТАК' if contract_paused else '🔴 НІ'}", "callback_data": "admin_toggle_contract_pause"},
         ],
         [
             {"text": f"💰 Бюджет: {budget_btn}", "callback_data": "menu_auction_budget"},

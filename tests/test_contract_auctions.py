@@ -458,24 +458,66 @@ async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_has_active_clan_contract_uses_default_mu_id_and_get_mercenary_contracts():
-    """has_active_clan_contract falls back to DEFAULT_MU_ID and detects active contracts via get_mercenary_contracts."""
-    analyzer = WarEraBattleAnalyzer()
-    analyzer.client = MagicMock()
-    analyzer.client.get_mercenary_contracts = AsyncMock(return_value=[
-        {"_id": "old_c", "battle": "b_old", "isCompleted": True},
-        {"_id": "act_c", "battle": "b_jam", "forCountrySide": "defender", "battleName": "Jamaica"},
-    ])
-    analyzer._call_trpc = AsyncMock(return_value=None)
-    analyzer.client.get_military_unit = AsyncMock(return_value=None)
+async def test_officer_contract_won_button_pauses_auctions_and_auto_resumes_on_battle_end(tmp_path):
+    """Clicking 'auction_won_<battleId>' pauses all auction polling until resumed or the battle ends."""
+    from bot_handlers import handle_callback_query
 
-    with patch("battle_analyzer.config.DEFAULT_MU_ID", "mu_test_123"):
-        res = await analyzer.has_active_clan_contract()
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("off_1", "OfficerOne")
+    db._subscribers["off_1"]["authorized"] = True
+    db.set_contract_officer("off_1", True)
 
-    analyzer.client.get_mercenary_contracts.assert_awaited_once_with("mu_test_123")
-    assert res == {
-        "contractId": "act_c",
-        "battleId": "b_jam",
-        "side": "defender",
-        "battleName": "Jamaica",
-    }
+    bot = MagicMock()
+    bot.subscribers_db = db
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+
+    # Officer clicks "🏆 Контракт взято (стоп)"
+    await handle_callback_query(bot, {
+        "id": "cb_won",
+        "from": {"id": "off_1", "username": "off_one"},
+        "data": "auction_won_b_jam",
+        "message": {
+            "chat": {"id": "off_1"},
+            "message_id": 55,
+            "text": "📜 Аукціон контракту: Jamaica",
+            "reply_markup": {"inline_keyboard": [[{"text": "📝 Відкрити", "url": "https://app.warera.io/battle/b_jam"}]]},
+        },
+    })
+    assert db.is_contract_paused() is True
+    assert "Контракт взято:" in bot.edit_message.call_args[0][2]
+
+    # Even with priority orders, scheduler stays OFF and does NOT poll auctions while paused
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b_other", "side": "attacker", "color": "red", "colorLabel": "🔴 Червоний"}
+    ]
+    analyzer.get_all_battles_intel.return_value = [
+        {"battleId": "b_jam", "timing": {"status": "active", "minutesLeft": 30}, "round": {"id": "r1"}, "roundCutoff": {}, "battleCutoff": {}}
+    ]
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    assert worker.contract_scheduler_state == "OFF"
+    analyzer.get_active_contract_auctions.assert_not_awaited()
+    send_alert.assert_not_awaited()
+
+    # When b_jam finishes, contract_paused auto-clears so next auction cycle can run
+    analyzer.get_all_battles_intel.return_value = []
+    await worker.check_battles_cycle()
+    assert db.is_contract_paused() is False
+
+    # Officer can also manually pause and resume via auction_resume
+    await handle_callback_query(bot, {
+        "id": "cb_won2",
+        "from": {"id": "off_1", "username": "off_one"},
+        "data": "auction_won_b_jam2",
+        "message": {"chat": {"id": "off_1"}, "message_id": 56, "text": "📜 Аукціон", "reply_markup": {"inline_keyboard": []}},
+    })
+    assert db.is_contract_paused() is True
+    await handle_callback_query(bot, {
+        "id": "cb_res",
+        "from": {"id": "off_1", "username": "off_one"},
+        "data": "auction_resume",
+        "message": {"chat": {"id": "off_1"}, "message_id": 56, "text": "🏆 Контракт взято", "reply_markup": {"inline_keyboard": []}},
+    })
+    assert db.is_contract_paused() is False
