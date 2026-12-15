@@ -832,7 +832,8 @@ function openTargetCalculator(username, mode = 'realtime') {
     activeCalcFood = m.target_food || 'auto';
     activeCalcAmmo = m.target_ammo || 'auto';
     activeCalcPrestige = m.target_prestige ?? m.mastery_points ?? m.prestige ?? 0;
-    activeCalcRankBonus = m.target_rank_bonus ?? m.military_rank_bonus_pct ?? 0;
+    const serverRankBonus = m.rank_bonus_pct ?? m.military_rank_bonus_pct ?? 0;
+    activeCalcRankBonus = (m.target_rank_bonus != null && m.target_rank_bonus > 0) ? m.target_rank_bonus : serverRankBonus;
     activeCalcHealth = Math.round(m.health_max || m.health_curr || 100);
     activeCalcHunger = Number((m.hunger_max || m.hunger_curr || 10).toFixed(1));
 
