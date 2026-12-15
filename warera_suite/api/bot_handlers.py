@@ -16,6 +16,7 @@ from bot_keyboards import (
     build_sniper_minutes_keyboard,
     build_bounties_menu_keyboard,
     build_auctions_menu_keyboard,
+    build_contract_officers_keyboard,
     build_group_menu_keyboard,
     build_pill_regen_keyboard,
     build_contracts_keyboard,
@@ -81,8 +82,108 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, build_bounties_menu_text(bot.subscribers_db, chat_id), build_bounties_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
+    elif data.startswith("auction_claim_"):
+        if not (bot.subscribers_db.is_contract_officer(chat_id) or bot.subscribers_db.is_admin(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
+            return
+        auction_id = data.replace("auction_claim_", "", 1)
+        existing = bot.subscribers_db.get_auction_claim(auction_id)
+        if existing:
+            officer_disp = existing["officer"]
+            time_str = existing["time"]
+            await bot.answer_callback(cb_id, f"⚠️ Вже зайняв {officer_disp} о {time_str}")
+        else:
+            from datetime import datetime
+            raw_uname = from_user.get("username")
+            officer_disp = f"@{raw_uname}" if raw_uname else (from_user.get("first_name") or chat_id)
+            time_str = datetime.now().strftime("%H:%M")
+            bot.subscribers_db.claim_auction_bid(auction_id, officer_disp, time_str)
+            await bot.answer_callback(cb_id, f"✅ Ставку зафіксовано ({time_str})")
+
+        if msg_id:
+            orig_text = message.get("text") or ""
+            if "✅ Ставку зробив:" not in orig_text:
+                updated_text = f"{orig_text}\n\n✅ <b>Ставку зробив:</b> {officer_disp} о {time_str}"
+            else:
+                updated_text = orig_text
+            old_kb = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+            url_rows = [row for row in old_kb if any("url" in btn for btn in row)]
+            url_rows.append([{"text": f"🔒 Ставка: {officer_disp} ({time_str})", "callback_data": f"auction_claim_{auction_id}"}])
+            await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
+        return
+
     elif data == "menu_auctions":
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
         await bot.answer_callback(cb_id, "📜 Розділ: Контракти")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "menu_contract_officers":
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        await bot.answer_callback(cb_id, "👮 Офіцери контрактів")
+        if msg_id:
+            await bot.edit_message(
+                chat_id, msg_id,
+                "👮 <b>Офіцери контрактів</b>\n<i>Натисніть, щоб надати або забрати доступ до пушів аукціонів:</i>",
+                build_contract_officers_keyboard(bot.subscribers_db),
+            )
+        return
+
+    elif data.startswith("toggle_officer_"):
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        target_cid = data.replace("toggle_officer_", "")
+        curr_off = bot.subscribers_db.is_contract_officer(target_cid)
+        new_off = bot.subscribers_db.set_contract_officer(target_cid, not curr_off)
+        await bot.answer_callback(cb_id, "👮 Офіцера призначено" if new_off else "👤 Доступ знято")
+        if msg_id:
+            await bot.edit_message(
+                chat_id, msg_id,
+                "👮 <b>Офіцери контрактів</b>\n<i>Натисніть, щоб надати або забрати доступ до пушів аукціонів:</i>",
+                build_contract_officers_keyboard(bot.subscribers_db),
+            )
+        return
+
+    elif data == "admin_toggle_auto_orders":
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        cfg = bot.subscribers_db.get_global_contract_config()
+        new_val = not bool(cfg.get("auto_focus_country_orders", True))
+        bot.subscribers_db.update_global_contract_config(auto_focus_country_orders=new_val)
+        await bot.answer_callback(cb_id, f"🎯 Авто-накази: {'🟢 ВКЛ' if new_val else '🔴 ВИКЛ'}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "admin_toggle_manual_turbo":
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        cfg = bot.subscribers_db.get_global_contract_config()
+        new_val = not bool(cfg.get("manual_override", False))
+        bot.subscribers_db.update_global_contract_config(manual_override=new_val)
+        await bot.answer_callback(cb_id, f"⚡ Ручне турбо: {'🟢 ВКЛ' if new_val else '🔴 ВИКЛ'}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "menu_auction_rate":
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        cfg = bot.subscribers_db.get_global_contract_config()
+        steps = [0.0, 1.0, 1.5, 2.0, 3.0]
+        cur = float(cfg.get("min_rate_per_1k", 0.0) or 0.0)
+        nxt = next((s for s in steps if s > cur), 0.0)
+        bot.subscribers_db.update_global_contract_config(min_rate_per_1k=nxt)
+        await bot.answer_callback(cb_id, f"💵 Мін. ставка: ≥ {nxt:g} 🪙/1k" if nxt > 0 else "💵 Мін. ставка: Всі")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
         return
@@ -211,22 +312,26 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "menu_auction_budget":
-        curr_budget = bot.subscribers_db.get_user_min_contract_budget(chat_id)
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
+        curr_budget = float(bot.subscribers_db.get_global_contract_config().get("min_budget", 0.0) or 0.0)
         budget_str = f"≥ {curr_budget:g} 🪙" if curr_budget > 0 else "Всі (без обмежень)"
         ab_text = (
-            f"💰 <b>Налаштування мінімального бюджету Контракту</b>\n\n"
-            f"Ваш поточний мінімальний поріг: <b>{budget_str}</b>\n\n"
-            f"Бот надсилатиме сповіщення лише про ті аукціони, бюджет яких не менший за цей поріг.\n\n"
-            f"Оберіть бажаний поріг або введіть команду вручну:\n"
-            f"• <code>/contract_budget 50</code>\n"
-            f"• <code>/cb 100</code>"
+            f"💰 <b>Глобальний поріг бюджету Контракту</b>\n\n"
+            f"Поточний поріг: <b>{budget_str}</b>\n\n"
+            f"Оберіть бажаний поріг:"
         )
         if msg_id:
             await bot.edit_message(chat_id, msg_id, ab_text, build_budget_keyboard())
         return
 
     elif data.startswith("set_cb_"):
+        if not bot.subscribers_db.is_admin(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+            return
         new_budget = float(data.replace("set_cb_", ""))
+        bot.subscribers_db.update_global_contract_config(min_budget=new_budget)
         bot.subscribers_db.set_user_min_contract_budget(chat_id, new_budget)
         budget_disp = f"≥ {new_budget:g} 🪙" if new_budget > 0 else "Всі контракти"
         await bot.answer_callback(cb_id, f"Поріг бюджету: {budget_disp}")
@@ -603,12 +708,12 @@ async def handle_text_message(bot: Any, msg: dict):
         await bot.send_message(chat_id, txt)
 
     elif first_word in ("/bounties", "/баунті") or clean_cmd in ("bounties", "баунті"):
-        await bot.send_message(chat_id, "💰 <i>Шукаю відкриті баунті з оплатою за урон...</i>")
+        await bot.send_message(chat_id, "💰 <i>Шукаю відкриті баунті з оплатою за шкоду...</i>")
         txt, kb = await bot._get_contracts_data(chat_id=chat_id)
         await bot.send_message(chat_id, txt, reply_markup=kb)
 
     elif first_word in ("/contracts", "/контракти", "/auctions", "/аукціони") or clean_cmd in ("contracts", "контракти", "auctions", "аукціони"):
-        await bot.send_message(chat_id, "📜 <i>Шукаю активні найманські аукціони контрактів...</i>")
+        await bot.send_message(chat_id, "📜 <i>Шукаю активні аукціони найманських контрактів...</i>")
         txt = await bot._get_auctions_text(chat_id=chat_id)
         await bot.send_message(chat_id, txt)
 
@@ -816,7 +921,7 @@ async def handle_text_message(bot: Any, msg: dict):
         budget_disp = f"≥ {curr_budget:g} 🪙" if curr_budget > 0 else "від 0 🪙"
         await bot.send_message(
             chat_id,
-            f"📜 <b>Найманські аукціони контрактів:</b> Сповіщення <b>УВІМКНЕНО 🟢</b>\n\n"
+            f"📜 <b>Аукціони найманських контрактів:</b> Сповіщення <b>УВІМКНЕНО 🟢</b>\n\n"
             f"💰 <b>Ваш фільтр бюджету:</b> <code>{budget_disp}</code>\n"
             f"Ви отримуватимете особисте сповіщення, щойно країна виставить контракт на аукціон!"
         )
@@ -825,7 +930,7 @@ async def handle_text_message(bot: Any, msg: dict):
         bot.subscribers_db.set_auction_alerts(chat_id, False)
         await bot.send_message(
             chat_id,
-            "📜 <b>Найманські аукціони контрактів:</b> Сповіщення <b>ВИМКНЕНО 🔴</b>\n\n"
+            "📜 <b>Аукціони найманських контрактів:</b> Сповіщення <b>ВИМКНЕНО 🔴</b>\n\n"
             "Автоматичні пуші вимкнено. Ви можете перевірити активні аукціони в будь-який час через /contracts."
         )
 

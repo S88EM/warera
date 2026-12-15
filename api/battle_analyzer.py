@@ -416,7 +416,12 @@ class WarEraBattleAnalyzer:
             "full_ranks": full_ranks
         }
 
-    async def get_all_battles_intel(self, user_id_filter: Optional[str] = None, force_refresh: bool = False) -> List[Dict[str, Any]]:
+    async def get_all_battles_intel(
+        self,
+        user_id_filter: Optional[str] = None,
+        force_refresh: bool = False,
+        max_sniper_window_minutes: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Master method: scans all active battles, computes timing and ETA,
         and produces complete combat intelligence report using high-speed parallel fetching.
@@ -459,17 +464,22 @@ class WarEraBattleAnalyzer:
             active_candidates.append((prio, mins, b.get('_id')))
 
         active_candidates.sort(key=lambda x: (-x[0], x[1]))
-        count = 0
-        for prio, mins, bid in active_candidates:
-            if prio == 3:
-                fetch_battle_ids.add(bid)
-                count += 1
-            elif prio == 2 and count < 8:
-                fetch_battle_ids.add(bid)
-                count += 1
-            elif count < 5:
-                fetch_battle_ids.add(bid)
-                count += 1
+        if max_sniper_window_minutes is not None:
+            for prio, mins, bid in active_candidates:
+                if 0 < mins <= max_sniper_window_minutes:
+                    fetch_battle_ids.add(bid)
+        else:
+            count = 0
+            for prio, mins, bid in active_candidates:
+                if prio == 3:
+                    fetch_battle_ids.add(bid)
+                    count += 1
+                elif prio == 2 and count < 8:
+                    fetch_battle_ids.add(bid)
+                    count += 1
+                elif count < 5:
+                    fetch_battle_ids.add(bid)
+                    count += 1
 
         sem = asyncio.Semaphore(4)
 
@@ -766,7 +776,9 @@ class WarEraBattleAnalyzer:
                 if expires_at_str:
                     try:
                         exp_dt = datetime.fromisoformat(expires_at_str.replace('Z', '+00:00'))
-                        time_remaining_sec = max(0.0, (exp_dt - now).total_seconds())
+                        time_remaining_sec = (exp_dt - now).total_seconds()
+                        if time_remaining_sec <= 0:
+                            continue
                     except Exception:
                         pass
 
@@ -858,6 +870,84 @@ class WarEraBattleAnalyzer:
 
         active_list.sort(key=lambda x: (not x['hasBounty'], -x['maxBountyRate'], x['regionName']))
         return active_list
+
+    async def get_priority_country_orders(self) -> List[Dict[str, Any]]:
+        """Fetches active Red and Yellow priority country orders with exact battleId and side."""
+        try:
+            data = await self._call_trpc("battleOrder.getActiveOrders", {"json": None})
+            items = data.get("items", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            orders: List[Dict[str, Any]] = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                raw_color = str(item.get("color") or item.get("tier") or item.get("priorityColor") or "").strip().lower()
+                raw_prio = item.get("priority")
+                if raw_color in ("red", "crimson") or raw_prio == 1:
+                    color = "red"
+                    color_label = "🔴 Червоний"
+                elif raw_color in ("yellow", "amber", "gold") or raw_prio == 2:
+                    color = "yellow"
+                    color_label = "🟡 Жовтий"
+                else:
+                    continue
+
+                battle_id = item.get("battle") or item.get("battleId")
+                side = str(item.get("forCountrySide") or item.get("side") or "").strip().lower()
+                if not battle_id or side not in ("attacker", "defender"):
+                    continue
+
+                orders.append({
+                    "orderId": item.get("_id") or f"{battle_id}_{side}_{color}",
+                    "battleId": battle_id,
+                    "side": side,
+                    "color": color,
+                    "colorLabel": color_label,
+                    "countryId": item.get("country") or item.get("countryId"),
+                })
+            return orders
+        except Exception as e:
+            logger.debug(f"Error fetching priority country orders: {e}")
+            return []
+
+    async def has_active_clan_contract(self, mu_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Returns the clan/MU's active unclosed mercenary contract dict if one exists, else None."""
+        target_mu_id = mu_id or getattr(config, "MY_CLAN_ID", None)
+        if not target_mu_id:
+            return None
+        try:
+            data = await self._call_trpc("mercenaryContract.getActiveContract", {"muId": target_mu_id})
+            contract = None
+            if isinstance(data, dict) and (data.get("_id") or data.get("contractId") or data.get("battle")):
+                contract = data
+            elif isinstance(data, dict) and isinstance(data.get("contract"), dict):
+                contract = data["contract"]
+            elif isinstance(data, list) and data and isinstance(data[0], dict):
+                contract = data[0]
+
+            if not contract:
+                mu = await self.client.get_military_unit(target_mu_id)
+                if isinstance(mu, dict):
+                    cand = mu.get("activeContract") or mu.get("mercenaryContract")
+                    if isinstance(cand, dict):
+                        contract = cand
+
+            if not isinstance(contract, dict):
+                return None
+            if contract.get("isCompleted") or contract.get("endedAt"):
+                return None
+            c_id = contract.get("_id") or contract.get("contractId") or contract.get("id")
+            b_id = contract.get("battle") or contract.get("battleId")
+            if not c_id and not b_id:
+                return None
+            return {
+                "contractId": str(c_id or b_id),
+                "battleId": str(b_id or ""),
+                "side": str(contract.get("forCountrySide") or contract.get("side") or "all").lower(),
+                "battleName": contract.get("battleName") or contract.get("regionName") or "Битва за контрактом",
+            }
+        except Exception as e:
+            logger.debug(f"Error checking active clan contract: {e}")
+            return None
 
 
 _SHARED_ANALYZER: Optional['WarEraBattleAnalyzer'] = None

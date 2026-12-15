@@ -21,9 +21,9 @@ def _short_dmg(val: int) -> str:
 
 def build_panel_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
+    is_admin = subscribers_db.is_admin(chat_id) if chat_id else False
     sniper_on = user_prefs.get("sniper_alerts", True)
     contract_on = user_prefs.get("contract_alerts", False)
-    auction_on = user_prefs.get("auction_alerts", False)
     subs_count = subscribers_db.count()
 
     user_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
@@ -32,23 +32,27 @@ def build_panel_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     min_rate = subscribers_db.get_user_min_bounty_rate(chat_id) if chat_id else 0.0
     rate_display = f"≥ {min_rate} 🪙 / 1k" if min_rate > 0 else "від 0.01 🪙 / 1k"
 
-    min_budget = subscribers_db.get_user_min_contract_budget(chat_id) if chat_id else 0.0
-    budget_display = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "всі"
-
     focused = subscribers_db.get_user_focused_battle(chat_id) if chat_id else None
     focus_line = f"• Фокус: ⚔️ <b>{focused['battle_name']}</b>\n" if focused else ""
 
     sniper_ico = "🟢" if sniper_on else "🔴"
     bounty_ico = "🟢" if contract_on else "🔴"
-    contracts_ico = "🟢" if auction_on else "🔴"
 
-    return (
-        f"🎯 <b>WarEra · Розвідка</b> (👥 {subs_count} • ~50 с)\n\n"
-        f"• Снайпер фіолу: {sniper_ico} ≤ <code>{short_max}</code> шкоди\n"
-        f"• Баунті: {bounty_ico} {rate_display}\n"
-        f"{focus_line}"
-        f"• Контракти: {contracts_ico} {budget_display}"
-    )
+    lines = [
+        f"🎯 <b>WarEra · Розвідка</b> (👥 {subs_count} • ~50 с)\n",
+        f"• Снайпер фіолу: {sniper_ico} ≤ <code>{short_max}</code> шкоди",
+        f"• Баунті: {bounty_ico} {rate_display}",
+    ]
+    if focus_line:
+        lines.append(focus_line.rstrip())
+    if is_admin:
+        cfg = subscribers_db.get_global_contract_config()
+        min_budget = float(cfg.get("min_budget", 0.0) or 0.0)
+        budget_display = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "всі"
+        officers_cnt = len(subscribers_db.get_contract_officer_chat_ids())
+        lines.append(f"• Контракти (Адмін): 👮 {officers_cnt} оф. • {budget_display}")
+
+    return "\n".join(lines)
 
 
 def build_sniper_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
@@ -92,16 +96,21 @@ def build_bounties_menu_text(subscribers_db: Any, chat_id: Optional[str] = None)
 
 
 def build_auctions_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
-    user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
-    auction_on = user_prefs.get("auction_alerts", False)
-    min_budget = subscribers_db.get_user_min_contract_budget(chat_id) if chat_id else 0.0
-    budget_str = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "всі бюджети"
-    status_text = "🟢 УВІМКНЕНО" if auction_on else "🔴 ВИМКНЕНО"
+    cfg = subscribers_db.get_global_contract_config()
+    min_budget = float(cfg.get("min_budget", 0.0) or 0.0)
+    min_rate = float(cfg.get("min_rate_per_1k", 0.0) or 0.0)
+    auto_orders = bool(cfg.get("auto_focus_country_orders", True))
+    manual_ovr = bool(cfg.get("manual_override", False))
+    officers_cnt = len(subscribers_db.get_contract_officer_chat_ids())
+
+    budget_str = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "всі"
+    rate_str = f"≥ {min_rate:g} 🪙/1k" if min_rate > 0 else "всі"
 
     return (
-        f"📜 <b>Аукціони контрактів</b>\n"
-        f"Статус: <b>{status_text}</b> • Бюджет: <code>{budget_str}</code>\n\n"
-        f"<i>Миттєві пуші про старт торгів для підрозділів.</i>"
+        f"📜 <b>Аукціони контрактів (Адмін)</b>\n"
+        f"Авто-накази (🔴/🟡): <b>{'🟢 ВКЛ' if auto_orders else '🔴 ВИКЛ'}</b> • Ручне турбо: <b>{'🟢 ВКЛ' if manual_ovr else '🔴 ВИКЛ'}</b>\n"
+        f"Фільтр: <code>{budget_str}</code> • <code>{rate_str}</code> • Офіцерів: <b>{officers_cnt}</b>\n\n"
+        f"<i>Сповіщення про аукціони надходять лише офіцерам контрактів.</i>"
     )
 
 
@@ -218,7 +227,7 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
 
 
 def format_contracts_text(contracts: List[Dict[str, Any]], user_min: float, focused: Optional[Dict[str, Any]]) -> str:
-    msg = "💰 <b>WarEra · Активні Баунті за урон (Bounties):</b>\n\n"
+    msg = "💰 <b>WarEra · Активні Баунті за шкоду (Bounties):</b>\n\n"
     if focused:
         msg += f"🎯 <i>Ваш поточний фокус: <b>{focused['battle_name']}</b> (сповіщення про всі баунті в ній)</i>\n\n"
     elif user_min > 0:
@@ -249,7 +258,7 @@ def format_contracts_text(contracts: List[Dict[str, Any]], user_min: float, focu
 def format_auctions_text(auctions: List[Dict[str, Any]], user_min_budget: float = 0.0) -> str:
     if not auctions:
         return (
-            "📜 <b>WarEra · Активні Найманські Аукціони Контрактів:</b>\n\n"
+            "📜 <b>Аукціони найманських контрактів:</b>\n\n"
             "<i>Наразі немає відкритих аукціонів контрактів від країн.</i>\n\n"
             "💡 <i>Коли країна виставляє контракт на битву, аукціон триває лише кілька хвилин! "
             "Підрозділи змагаються ставками за право забрати контракт. Бот надішле сповіщення миттєво, щойно з'явиться новий лот.</i>"

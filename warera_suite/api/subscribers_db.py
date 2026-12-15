@@ -25,6 +25,7 @@ class SubscribersDB:
 
         self._subscribers: Dict[str, Dict[str, Any]] = {}
         self._last_mtime: float = 0.0
+        self.contract_config_path = self.file_path.parent / f"{self.file_path.stem}_contract_config.json"
         self.load()
 
     def _ensure_fresh(self):
@@ -139,6 +140,8 @@ class SubscribersDB:
                 user["pill_quiet_mode"] = False
             if "fighter_username" not in user:
                 user["fighter_username"] = None
+            if "is_contract_officer" not in user:
+                user["is_contract_officer"] = False
             user["last_active"] = now_str
             # PRIVACY SHIELD: Non-admins can NEVER have market_alerts = True!
             if not admin:
@@ -166,6 +169,7 @@ class SubscribersDB:
                 "pill_regen_alerts": False,
                 "pill_quiet_mode": False,
                 "fighter_username": None,
+                "is_contract_officer": False,
                 "market_alerts": True if admin else False,
                 "damage_threshold": default_th,
                 "sniper_minutes": default_mins,
@@ -577,6 +581,13 @@ class SubscribersDB:
                 res.append(cid)
         return res
 
+    def get_max_active_sniper_minutes(self) -> int:
+        """Returns the maximum sniper_minutes threshold across all active sniper subscribers (0 if none)."""
+        cids = self.get_sniper_chat_ids()
+        if not cids:
+            return 0
+        return max(self.get_user_sniper_minutes(cid) for cid in cids)
+
     def get_contract_chat_ids(self) -> List[str]:
         """Returns all chat IDs who have battle contract alerts enabled OR a focused battle AND are authorized."""
         self._ensure_fresh()
@@ -588,14 +599,96 @@ class SubscribersDB:
 
     get_bounty_chat_ids = get_contract_chat_ids
 
-    def get_auction_chat_ids(self) -> List[str]:
-        """Returns all chat IDs who have contract auction alerts enabled AND are authorized."""
+    def is_contract_officer(self, chat_id: str) -> bool:
         self._ensure_fresh()
-        res = []
-        for cid, u in self._subscribers.items():
-            if (u.get("auction_alerts", False) or self.get_user_contract_battles(cid)) and self.is_authorized(cid):
-                res.append(cid)
-        return res
+        cid = str(chat_id).strip()
+        return bool(self._subscribers.get(cid, {}).get("is_contract_officer", False))
+
+    def set_contract_officer(self, chat_id: str, enabled: bool) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["is_contract_officer"] = bool(enabled)
+        self.save()
+        return bool(enabled)
+
+    def get_contract_officer_chat_ids(self) -> List[str]:
+        """Returns authorized chat IDs with is_contract_officer == True."""
+        self._ensure_fresh()
+        return [
+            cid for cid, u in self._subscribers.items()
+            if u.get("is_contract_officer", False) and self.is_authorized(cid)
+        ]
+
+    def get_all_authorized_chat_ids(self) -> List[str]:
+        """Returns all authorized subscriber chat IDs."""
+        self._ensure_fresh()
+        return [cid for cid in self._subscribers if self.is_authorized(cid)]
+
+    def get_global_contract_config(self) -> Dict[str, Any]:
+        default_cfg = {
+            "auto_focus_country_orders": True,
+            "manual_override": False,
+            "min_budget": 0.0,
+            "min_rate_per_1k": 0.0,
+            "auction_claims": {},
+        }
+        try:
+            if self.contract_config_path.exists():
+                with open(self.contract_config_path, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    default_cfg.update(loaded)
+        except Exception as e:
+            logger.error(f"Error loading global contract config: {e}")
+        return default_cfg
+
+    def claim_auction_bid(self, auction_id: str, officer_name: str, time_str: str) -> Dict[str, str]:
+        cfg = self.get_global_contract_config()
+        claims = cfg.get("auction_claims")
+        if not isinstance(claims, dict):
+            claims = {}
+        entry = {"officer": str(officer_name), "time": str(time_str)}
+        claims[str(auction_id)] = entry
+        # Keep only the latest 50 claims to avoid unbounded file growth
+        if len(claims) > 50:
+            keys = list(claims.keys())[-50:]
+            claims = {k: claims[k] for k in keys}
+        cfg["auction_claims"] = claims
+        try:
+            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.contract_config_path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Error saving auction claim: {e}")
+        return entry
+
+    def get_auction_claim(self, auction_id: str) -> Optional[Dict[str, str]]:
+        claims = self.get_global_contract_config().get("auction_claims")
+        if isinstance(claims, dict):
+            return claims.get(str(auction_id))
+        return None
+
+    def update_global_contract_config(self, **kwargs) -> Dict[str, Any]:
+        cfg = self.get_global_contract_config()
+        for k in ("auto_focus_country_orders", "manual_override"):
+            if k in kwargs:
+                cfg[k] = bool(kwargs[k])
+        for k in ("min_budget", "min_rate_per_1k"):
+            if k in kwargs:
+                cfg[k] = max(0.0, float(kwargs[k]))
+        try:
+            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.contract_config_path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Error saving global contract config: {e}")
+        return cfg
+
+    def get_auction_chat_ids(self) -> List[str]:
+        """Returns ONLY authorized contract officers (is_contract_officer == True)."""
+        return self.get_contract_officer_chat_ids()
 
     def get_market_chat_ids(self) -> List[str]:
         """

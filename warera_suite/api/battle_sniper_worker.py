@@ -32,6 +32,11 @@ class BattleSniperWorker:
         self.alerted_user_rounds: Set[str] = set()
         self.alerted_user_contracts: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
+        self.alerted_won_contracts: Set[str] = set()
+        self.base_tick_seconds: int = 10
+        self.tick_count: int = 0
+        self.contract_scheduler_state: str = "OFF"
+        self.priority_orders: List[Dict[str, Any]] = []
         self._last_pill_check_hour: Optional[str] = None
         self.cycle_count = 0
         self.total_alerts_sent = 0
@@ -106,7 +111,8 @@ class BattleSniperWorker:
             logger.error(f"Failed to send group ping for {cid}: {e}")
 
     async def _get_clan_potential_damage(self) -> Optional[int]:
-        """Fetches current possible clan damage from clan_analyzer (with cache fallback)."""
+        """Fetches current possible clan damage from clan_analyzer (with fresh & stale cache fallback)."""
+        cached = None
         try:
             from clan_analyzer import WarEraClanAnalyzer, _CLAN_CACHE, _CLAN_CACHE_TIME
             cached = _CLAN_CACHE.get("default")
@@ -123,6 +129,10 @@ class BattleSniperWorker:
                 await analyzer.close()
         except Exception as e:
             logger.debug(f"Could not fetch clan potential damage: {e}")
+            if isinstance(cached, dict):
+                val = cached.get("summary", {}).get("clan_pill_available_salvo")
+                if val is not None:
+                    return int(val)
             return None
 
     async def _check_pill_regen_overflow(self):
@@ -224,35 +234,41 @@ class BattleSniperWorker:
             f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
         ])
 
-    def build_auction_alert_message(self, auction: Dict[str, Any], clan_potential_dmg: Optional[int] = None) -> str:
+    def build_auction_alert_message(
+        self,
+        auction: Dict[str, Any],
+        clan_potential_dmg: Optional[int] = None,
+        order_color_label: Optional[str] = None,
+    ) -> str:
         reg = auction.get("region", "Невідомий регіон")
         btype = "Війна" if auction.get("type") == "war" else "Повстання"
-        side_badge = "🔴 АТАКА" if auction.get("side") == "attacker" else "🛡 ОБОРОНА"
+        side_label = "Атака" if auction.get("side") == "attacker" else "Оборона"
         country = f"{auction.get('flag', '🏳️')} {auction.get('country', 'Unknown')}"
         budget = auction.get("budget", 0)
-        min_dmg = auction.get("minimumDamage", 0)
+        min_dmg = int(auction.get("minimumDamage", 0) or 0)
         rate = auction.get("ratePer1k", 0.0)
         r_num = auction.get("roundNumber", 1)
         mins_left = max(0, int(auction.get("timeRemainingSec", 0) // 60))
         secs_left = max(0, int(auction.get("timeRemainingSec", 0) % 60))
         time_left_str = f"~{mins_left} хв {secs_left} с" if mins_left > 0 else f"{secs_left} с"
 
-        clan_dmg_str = (
-            f"<code>~{self.format_dmg(clan_potential_dmg)} dmg</code>"
-            if clan_potential_dmg is not None
-            else "<i>тимчасово недоступно</i>"
-        )
+        if clan_potential_dmg is not None:
+            if min_dmg > 0 and clan_potential_dmg >= min_dmg:
+                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code> ✅"
+            elif min_dmg > 0:
+                diff = min_dmg - clan_potential_dmg
+                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code> ⚠️ (бракує {self.format_dmg(diff)})"
+            else:
+                clan_dmg_str = f"<code>~{self.format_dmg(clan_potential_dmg)}</code>"
+        else:
+            clan_dmg_str = "<i>тимчасово недоступно</i>"
 
+        order_prefix = f"{order_color_label} • " if order_color_label else ""
         lines = [
-            f"📜 <b>Новий аукціон контракту для підрозділів! ⏱</b>",
-            "",
-            f"⚔️ <b>Битва:</b> {reg} (<i>{btype}</i> · Раунд #{r_num})",
-            f"🏳️ <b>Сторона:</b> <b>{side_badge}</b> ({country})",
-            f"💰 <b>Бюджет:</b> <code>{budget:,.2f} монет</code>".replace(",", " "),
-            f"🎯 <b>Вимога урону:</b> <code>{self.format_dmg(min_dmg)} dmg</code>",
-            f"🛡 <b>Можливий урон клану зараз:</b> {clan_dmg_str}",
-            f"💵 <b>Ставка:</b> <code>{rate} монет / 1k dmg</code>",
-            f"⏱ <b>До кінця прийому ставок:</b> <b>{time_left_str}</b>",
+            f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • Р#{r_num})",
+            f"🛡 {side_label} ({country}) • ⏱ {time_left_str}",
+            f"💰 {budget:,.0f} 🪙 ({rate} 🪙/1k) • 🎯 Вимога: <code>{self.format_dmg(min_dmg)}</code> шкоди".replace(",", " "),
+            f"⚔️ Залп клану: {clan_dmg_str}",
         ]
         return "\n".join(lines)
 
@@ -314,7 +330,11 @@ class BattleSniperWorker:
         await self._check_pill_regen_overflow()
 
         try:
-            battles = await self.analyzer.get_all_battles_intel(force_refresh=True)
+            max_sniper_mins = self.subscribers_db.get_max_active_sniper_minutes()
+            battles = await self.analyzer.get_all_battles_intel(
+                force_refresh=True,
+                max_sniper_window_minutes=max_sniper_mins,
+            )
         except Exception as e:
             logger.error(f"Error fetching battles intel: {e}")
             return
@@ -512,78 +532,142 @@ class BattleSniperWorker:
             except Exception as e:
                 logger.error(f"Error checking active contracts in worker cycle: {e}")
 
-        # 3. Process active mercenary contract auctions for users who opted in
-        target_auction_chat_ids = self.subscribers_db.get_auction_chat_ids()
-        if target_auction_chat_ids:
+    async def _broadcast_contract_won(self, contract: Dict[str, Any]):
+        """Stage 2: Mass combat alert to ALL authorized subscribers when MU acquires a contract."""
+        c_id = contract.get("contractId")
+        if not c_id or c_id in self.alerted_won_contracts:
+            return
+        self.alerted_won_contracts.add(c_id)
+        b_name = contract.get("battleName") or "Битва"
+        side = contract.get("side", "all")
+        side_label = "Атака" if side == "attacker" else ("Оборона" if side == "defender" else "Усі сторони")
+        b_id = contract.get("battleId", "")
+        url = f"https://app.warera.io/battle/{b_id}" if b_id else "https://app.warera.io/battles"
+        msg = (
+            f"⚔️ <b>Контракт взято! Вливаємо шкоду...</b>\n"
+            f"📍 {b_name} • 🛡 {side_label}"
+        )
+        for cid in self.subscribers_db.get_all_authorized_chat_ids():
             try:
-                active_auctions = await self.analyzer.get_active_contract_auctions()
-                active_auction_ids = {a["auctionId"] for a in active_auctions if a.get("auctionId")}
-                clan_potential_dmg = await self._get_clan_potential_damage() if active_auctions else None
-
-                for a in active_auctions:
-                    a_id = a.get("auctionId")
-                    if not a_id:
-                        continue
-                    a_bid = a.get("battleId")
-                    a_side = a.get("side", "")
-                    budget = float(a.get("budget", 0.0) or 0.0)
-                    url = a.get("wareraUrl", f"https://app.warera.io/battle/{a_bid}")
-                    cached_auction_msg: Optional[str] = None
-
-                    for cid in target_auction_chat_ids:
-                        user_auction_key = f"{a_id}_{cid}"
-                        if user_auction_key in self.alerted_user_auctions:
-                            continue
-
-                        user_contract_battles = self.subscribers_db.get_user_contract_battles(cid)
-                        if user_contract_battles:
-                            matched_cb = next((cb for cb in user_contract_battles if cb.get("battle_id") == a_bid), None)
-                            if not matched_cb:
-                                continue
-                            cb_side = matched_cb.get("side", "all")
-                            if cb_side in ("attacker", "defender") and a_side and a_side != cb_side:
-                                continue
-                        else:
-                            if not self.subscribers_db.get_user_prefs(cid).get("auction_alerts", False):
-                                continue
-                            user_min_budget = self.subscribers_db.get_user_min_contract_budget(cid)
-                            if budget < user_min_budget:
-                                logger.debug(f"Skipping auction {a_id} for {cid}: budget {budget} < min {user_min_budget}")
-                                continue
-
-                        if cached_auction_msg is None:
-                            cached_auction_msg = self.build_auction_alert_message(a, clan_potential_dmg=clan_potential_dmg)
-
-                        logger.info(f"📢 Firing auction alert {a_id} to {cid} (budget: {budget})")
-                        try:
-                            await self.send_telegram_alert(cid, cached_auction_msg, url, btn_text="📝 Відкрити аукціон у грі ↗")
-                            await self._maybe_send_group_ping(cid, "auction", cached_auction_msg, url, btn_text="📝 Відкрити аукціон у грі ↗")
-                            self.alerted_user_auctions.add(user_auction_key)
-                            await asyncio.sleep(0.05)
-                        except Exception as e:
-                            logger.error(f"Failed to deliver auction alert to {cid}: {e}")
-
-                # Cleanup old auction keys
-                self.alerted_user_auctions = {
-                    k for k in self.alerted_user_auctions
-                    if any(k.startswith(f"{aid}_") for aid in active_auction_ids)
-                }
+                await self.send_telegram_alert(cid, msg, url, btn_text="⚔️ У бій на WarEra ↗")
+                await asyncio.sleep(0.05)
             except Exception as e:
-                logger.error(f"Error checking contract auctions in worker cycle: {e}")
+                logger.error(f"Failed to send contract-won push to {cid}: {e}")
+
+    async def _process_contract_auctions(self):
+        """Stage 1: Polls contract auctions in TURBO_10S and DMs ONLY is_contract_officer subscribers."""
+        officer_cids = self.subscribers_db.get_contract_officer_chat_ids()
+        if not officer_cids:
+            return
+        global_cfg = self.subscribers_db.get_global_contract_config()
+        min_budget = float(global_cfg.get("min_budget", 0.0) or 0.0)
+        min_rate = float(global_cfg.get("min_rate_per_1k", 0.0) or 0.0)
+        auto_orders = bool(global_cfg.get("auto_focus_country_orders", True))
+        order_map = {
+            (o["battleId"], o["side"]): o.get("colorLabel")
+            for o in self.priority_orders
+            if o.get("battleId") and o.get("side")
+        }
+
+        try:
+            active_auctions = await self.analyzer.get_active_contract_auctions()
+            active_auction_ids = {a["auctionId"] for a in active_auctions if a.get("auctionId")}
+            clan_potential_dmg = await self._get_clan_potential_damage() if active_auctions else None
+
+            for a in active_auctions:
+                a_id = a.get("auctionId")
+                if not a_id:
+                    continue
+                if a.get("expiresAt") and float(a.get("timeRemainingSec", 0) or 0) <= 0:
+                    continue
+                a_bid = a.get("battleId")
+                a_side = a.get("side", "")
+                budget = float(a.get("budget", 0.0) or 0.0)
+                rate = float(a.get("ratePer1k", 0.0) or 0.0)
+                if budget < min_budget or rate < min_rate:
+                    continue
+
+                order_color_label = order_map.get((a_bid, a_side))
+                if auto_orders and order_map and not order_color_label:
+                    continue
+
+                url = a.get("wareraUrl", f"https://app.warera.io/battle/{a_bid}")
+                cached_auction_msg: Optional[str] = None
+
+                for cid in officer_cids:
+                    user_auction_key = f"{a_id}_{cid}"
+                    if user_auction_key in self.alerted_user_auctions:
+                        continue
+
+                    if cached_auction_msg is None:
+                        cached_auction_msg = self.build_auction_alert_message(
+                            a, clan_potential_dmg=clan_potential_dmg, order_color_label=order_color_label
+                        )
+
+                    auction_markup = {
+                        "inline_keyboard": [
+                            [{"text": "📝 Відкрити аукціон у грі ↗", "url": url}],
+                            [{"text": "✅ Я зробив ставку", "callback_data": f"auction_claim_{a_id}"}],
+                        ]
+                    }
+                    try:
+                        await self.send_telegram_alert(
+                            cid,
+                            cached_auction_msg,
+                            url,
+                            btn_text="📝 Відкрити аукціон у грі ↗",
+                            reply_markup=auction_markup,
+                        )
+                        await self._maybe_send_group_ping(cid, "auction", cached_auction_msg, url, btn_text="📝 Відкрити аукціон у грі ↗")
+                        self.alerted_user_auctions.add(user_auction_key)
+                        await asyncio.sleep(0.05)
+                    except Exception as e:
+                        logger.error(f"Failed to deliver auction alert to {cid}: {e}")
+
+            self.alerted_user_auctions = {
+                k for k in self.alerted_user_auctions
+                if k.rsplit("_", 1)[0] in active_auction_ids
+            }
+        except Exception as e:
+            logger.error(f"Error checking contract auctions in worker cycle: {e}")
+
+    async def run_scheduler_tick(self):
+        """10s base tick: manages OFF (50s regular) vs TURBO_10S (10s auction, 90s regular)."""
+        self.tick_count += 1
+        regular_period = 8 if self.contract_scheduler_state == "TURBO_10S" else 5
+        should_run_regular = (self.tick_count - 1) % regular_period == 0
+
+        if should_run_regular:
+            active_contract = await self.analyzer.has_active_clan_contract()
+            if active_contract:
+                self.contract_scheduler_state = "OFF"
+                self.priority_orders = []
+                await self._broadcast_contract_won(active_contract)
+            else:
+                self.priority_orders = await self.analyzer.get_priority_country_orders()
+                global_cfg = self.subscribers_db.get_global_contract_config()
+                has_orders = bool(self.priority_orders) and bool(global_cfg.get("auto_focus_country_orders", True))
+                manual_ovr = bool(global_cfg.get("manual_override", False))
+                self.contract_scheduler_state = "TURBO_10S" if (has_orders or manual_ovr) else "OFF"
+
+            await self.check_battles_cycle()
+
+        if self.contract_scheduler_state == "TURBO_10S":
+            await self._process_contract_auctions()
 
     async def start(self):
-        """Main loop of the background sniper worker."""
+        """Main loop of the background sniper worker (10s base tick)."""
         if self.is_running:
             return
         self.is_running = True
-        logger.info(f"WarEra Battle Sniper Worker started (poll interval: {self.check_interval}s).")
+        logger.info(f"WarEra Battle Sniper Worker started (base tick: {self.base_tick_seconds}s).")
         try:
             while self.is_running:
                 try:
-                    await self.check_battles_cycle()
+                    await self.run_scheduler_tick()
                 except Exception as e:
                     logger.error(f"Unexpected error in BattleSniperWorker loop: {e}")
-                await asyncio.sleep(self.check_interval)
+                await asyncio.sleep(self.base_tick_seconds)
         except asyncio.CancelledError:
             logger.info("BattleSniperWorker cancelled.")
         finally:

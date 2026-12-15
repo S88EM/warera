@@ -9,37 +9,38 @@ import config
 
 def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
     user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
+    is_admin = subscribers_db.is_admin(chat_id) if chat_id else False
     sniper_on = user_prefs.get("sniper_alerts", True)
     contract_on = user_prefs.get("contract_alerts", False)
-    auction_on = user_prefs.get("auction_alerts", False)
 
     toggle_sniper_text = "🎯 Снайпер: 🟢 ВКЛ" if sniper_on else "🎯 Снайпер: 🔴 ВИКЛ"
     toggle_contract_text = "💰 Баунті: 🟢 ВКЛ" if contract_on else "💰 Баунті: 🔴 ВИКЛ"
-    toggle_auction_text = "📜 Контракти: 🟢 ВКЛ" if auction_on else "📜 Контракти: 🔴 ВИКЛ"
 
-    return {
-        "inline_keyboard": [
-            [
-                {"text": "🎯 Снайпер фіолу ➡️", "callback_data": "menu_sniper"},
-                {"text": "💰 Баунті (Виплати) ➡️", "callback_data": "menu_bounties"},
-            ],
-            [
-                {"text": "📜 Контракти (Аукціони) ➡️", "callback_data": "menu_auctions"},
-                {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
-            ],
-            [
-                {"text": toggle_sniper_text, "callback_data": "sniper_toggle_alerts"},
-                {"text": toggle_contract_text, "callback_data": "sniper_toggle_contracts"},
-            ],
-            [
-                {"text": toggle_auction_text, "callback_data": "sniper_toggle_auctions"},
-                {"text": "🔔 Групові пінги ➡️", "callback_data": "menu_group"},
-            ],
-            [
-                {"text": "💊 Реген під пігулкою ➡️", "callback_data": "menu_pill_regen"},
-            ]
-        ]
-    }
+    rows = [
+        [
+            {"text": "🎯 Снайпер фіолу ➡️", "callback_data": "menu_sniper"},
+            {"text": "💰 Баунті (Виплати) ➡️", "callback_data": "menu_bounties"},
+        ],
+        [
+            {"text": toggle_sniper_text, "callback_data": "sniper_toggle_alerts"},
+            {"text": toggle_contract_text, "callback_data": "sniper_toggle_contracts"},
+        ],
+        [
+            {"text": "🔔 Групові пінги ➡️", "callback_data": "menu_group"},
+            {"text": "💊 Реген під пігулкою ➡️", "callback_data": "menu_pill_regen"},
+        ],
+    ]
+    if is_admin:
+        rows.insert(1, [
+            {"text": "📜 Контракти (Аукціони) ➡️", "callback_data": "menu_auctions"},
+            {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
+        ])
+    else:
+        rows.append([
+            {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
+        ])
+
+    return {"inline_keyboard": rows}
 
 
 def build_sniper_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
@@ -54,7 +55,7 @@ def build_sniper_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = Non
                 {"text": "⚔️ Всі битви з фіолом", "callback_data": "sniper_cmd_battles"},
             ],
             [
-                {"text": f"⚙️ Поріг урону: ≤ {formatted_th}", "callback_data": "sniper_menu_threshold"},
+                {"text": f"⚙️ Поріг шкоди: ≤ {formatted_th}", "callback_data": "sniper_menu_threshold"},
                 {"text": f"⏱ Час до кінця: ≤ {user_mins} хв", "callback_data": "sniper_menu_minutes"},
             ],
             [
@@ -128,42 +129,43 @@ def build_bounties_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
 
 
 def build_auctions_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
-    min_budget = subscribers_db.get_user_min_contract_budget(chat_id) if chat_id else 0.0
+    cfg = subscribers_db.get_global_contract_config()
+    min_budget = float(cfg.get("min_budget", 0.0) or 0.0)
+    min_rate = float(cfg.get("min_rate_per_1k", 0.0) or 0.0)
+    auto_orders = bool(cfg.get("auto_focus_country_orders", True))
+    manual_ovr = bool(cfg.get("manual_override", False))
+
     budget_btn = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "Всі"
-    contract_battles = subscribers_db.get_user_contract_battles(chat_id) if chat_id else []
+    rate_btn = f"≥ {min_rate:g} 🪙/1k" if min_rate > 0 else "Всі"
+    officers_count = len(subscribers_db.get_contract_officer_chat_ids())
 
     rows = [
+        [{"text": "📜 Всі контракти (Аукціони)", "callback_data": "cmd_list_auctions"}],
+        [{"text": f"👮 Офіцери контрактів ({officers_count}) ➡️", "callback_data": "menu_contract_officers"}],
         [
-            {"text": "📜 Всі контракти (Аукціони)", "callback_data": "cmd_list_auctions"},
-        ]
+            {"text": f"🎯 Авто-накази: {'🟢 ВКЛ' if auto_orders else '🔴 ВИКЛ'}", "callback_data": "admin_toggle_auto_orders"},
+            {"text": f"⚡ Турбо (ручн.): {'🟢 ВКЛ' if manual_ovr else '🔴 ВИКЛ'}", "callback_data": "admin_toggle_manual_turbo"},
+        ],
+        [
+            {"text": f"💰 Бюджет: {budget_btn}", "callback_data": "menu_auction_budget"},
+            {"text": f"💵 Ставка: {rate_btn}", "callback_data": "menu_auction_rate"},
+        ],
+        [{"text": "🔙 Головне меню", "callback_data": "menu_main"}],
     ]
+    return {"inline_keyboard": rows}
 
-    for cb in contract_battles:
-        b_id = cb["battle_id"]
-        b_name = cb.get("battle_name", "Битва")[:14]
-        side_icon = "🔴" if cb.get("side") == "attacker" else ("🛡" if cb.get("side") == "defender" else "⚔️")
-        rows.append([
-            {"text": f"🔄 {side_icon} {b_name}", "callback_data": f"cfocus_select_side_{b_id}"},
-            {"text": "❌ Прибрати", "callback_data": f"contract_unfocus_one_{b_id}"},
-        ])
 
-    if contract_battles:
-        rows.append([
-            {"text": "➕ Додати ще битву", "callback_data": "menu_contract_focus_select"},
-            {"text": "🗑 Скинути всі", "callback_data": "contract_unfocus"},
-        ])
-    else:
-        rows.append([
-            {"text": "🎯 Обрати битви для контрактів", "callback_data": "menu_contract_focus_select"},
-        ])
-
-    rows.append([
-        {"text": f"💰 Змінити поріг бюджету: {budget_btn}", "callback_data": "menu_auction_budget"},
-    ])
-    rows.append([
-        {"text": "🔙 Головне меню", "callback_data": "menu_main"}
-    ])
-
+def build_contract_officers_keyboard(subscribers_db: Any) -> dict:
+    subs = subscribers_db.get_all_subscribers()
+    rows = []
+    for cid, u in sorted(subs.items(), key=lambda kv: str(kv[1].get("username") or kv[0]).lower())[:20]:
+        if not subscribers_db.is_authorized(cid):
+            continue
+        is_off = bool(u.get("is_contract_officer", False))
+        ico = "👮 ✅" if is_off else "👤 ❌"
+        uname = u.get("username") or u.get("first_name") or cid
+        rows.append([{"text": f"{ico} {uname}", "callback_data": f"toggle_officer_{cid}"}])
+    rows.append([{"text": "🔙 Назад до контрактів", "callback_data": "menu_auctions"}])
     return {"inline_keyboard": rows}
 
 

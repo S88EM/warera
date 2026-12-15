@@ -1,0 +1,284 @@
+"""
+Deterministic offline tests for Contract Auctions RBAC, 2-State Scheduler (OFF vs TURBO_10S),
+and 2-Stage Notification Routing. No external network requests are performed.
+"""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+import pytest
+
+from battle_analyzer import WarEraBattleAnalyzer
+from battle_sniper_worker import BattleSniperWorker
+from bot_keyboards import build_main_keyboard, build_contract_officers_keyboard
+from subscribers_db import SubscribersDB
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def _make_worker(tmp_path):
+    with patch("subscribers_db.config.TELEGRAM_CHAT_IDS", []):
+        db = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
+    analyzer = MagicMock()
+    analyzer.get_all_battles_intel = AsyncMock(return_value=[])
+    analyzer.get_active_contract_auctions = AsyncMock(return_value=[])
+    analyzer.get_priority_country_orders = AsyncMock(return_value=[])
+    analyzer.has_active_clan_contract = AsyncMock(return_value=None)
+    send_alert = AsyncMock()
+    worker = BattleSniperWorker(check_interval=50)
+    worker.subscribers_db = db
+    worker.analyzer = analyzer
+    worker.send_telegram_alert = send_alert
+    return worker, db, analyzer, send_alert
+
+
+def test_contracts_keyboard_hidden_for_regular_fighters_and_visible_for_admin(tmp_path):
+    """Contracts menu is visible to Admin and completely hidden for regular fighters & non-admin officers."""
+    db = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
+    db.register_user("admin_1", "AdminUser")
+    db.register_user("officer_2", "OfficerUser")
+    db._subscribers["officer_2"]["authorized"] = True
+    db.set_contract_officer("officer_2", True)
+    db.register_user("fighter_3", "FighterUser")
+    db._subscribers["fighter_3"]["authorized"] = True
+    db.save()
+
+    with patch("subscribers_db.config.TELEGRAM_CHAT_IDS", ["admin_1"]):
+        kb_admin = build_main_keyboard(db, "admin_1")
+        kb_officer = build_main_keyboard(db, "officer_2")
+        kb_fighter = build_main_keyboard(db, "fighter_3")
+
+    admin_cbs = [btn["callback_data"] for row in kb_admin["inline_keyboard"] for btn in row]
+    officer_cbs = [btn["callback_data"] for row in kb_officer["inline_keyboard"] for btn in row]
+    fighter_cbs = [btn["callback_data"] for row in kb_fighter["inline_keyboard"] for btn in row]
+
+    assert "menu_auctions" in admin_cbs
+    assert "menu_auctions" not in officer_cbs
+    assert "menu_auctions" not in fighter_cbs
+
+    officers_kb = build_contract_officers_keyboard(db)
+    off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
+    assert any("OfficerUser" in t and "✅" in t for t in off_texts)
+    assert any("FighterUser" in t and "❌" in t for t in off_texts)
+
+
+@pytest.mark.anyio
+async def test_two_state_scheduler_off_vs_turbo_10s_and_throttling(tmp_path):
+    """Verifies OFF (0 auction calls, 50s regular) vs TURBO_10S (10s auctions, 90s regular) & exact side matching."""
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("off1", "Officer1")
+    db._subscribers["off1"]["authorized"] = True
+    db.set_contract_officer("off1", True)
+
+    # 1. No orders -> OFF state, 0 auction API calls over 5 ticks (regular runs on tick 1)
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        for _ in range(5):
+            await worker.run_scheduler_tick()
+
+    assert worker.contract_scheduler_state == "OFF"
+    assert analyzer.get_active_contract_auctions.await_count == 0
+    assert analyzer.get_all_battles_intel.await_count == 1
+
+    # 2. Tick 6: Red order appears on b1 (attacker) -> transitions to TURBO_10S!
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b1", "side": "attacker", "color": "red", "colorLabel": "🔴 Червоний"}
+    ]
+    analyzer.get_active_contract_auctions.return_value = [
+        {
+            "auctionId": "a_wrong_side", "battleId": "b1", "side": "defender", "budget": 900.0,
+            "minimumDamage": 100000, "ratePer1k": 2.0, "roundNumber": 1, "timeRemainingSec": 120,
+            "expiresAt": "2099-01-01T00:00:00Z", "region": "Dnipro", "country": "Enemy", "flag": "🏴",
+        },
+        {
+            "auctionId": "a_match", "battleId": "b1", "side": "attacker", "budget": 900.0,
+            "minimumDamage": 100000, "ratePer1k": 2.0, "roundNumber": 1, "timeRemainingSec": 120,
+            "expiresAt": "2099-01-01T00:00:00Z", "region": "Dnipro", "country": "UA", "flag": "🇺🇦",
+        },
+    ]
+
+    with patch.object(worker, "_get_clan_potential_damage", new=AsyncMock(return_value=500000)), \
+         patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()  # Tick 6 -> enters TURBO_10S, polls auctions
+        await worker.run_scheduler_tick()  # Tick 7 -> polls auctions, skips regular (throttled to 9 ticks)
+        await worker.run_scheduler_tick()  # Tick 8 -> polls auctions, skips regular
+
+    assert worker.contract_scheduler_state == "TURBO_10S"
+    assert analyzer.get_active_contract_auctions.await_count == 3
+    assert analyzer.get_all_battles_intel.await_count == 2  # Only tick 1 and tick 6
+    # Only a_match (attacker) alerted, a_wrong_side (defender) ignored, deduplicated across ticks 6-8
+    assert send_alert.await_count == 1
+    assert "🔴 Червоний" in send_alert.await_args.args[1]
+
+
+@pytest.mark.anyio
+async def test_two_stage_routing_officers_only_for_auctions_and_all_for_contract_won(tmp_path):
+    """Auction alerts go strictly to officers; Contract Won pushes go to ALL authorized subscribers."""
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+
+    db.register_user("officer_1", "Officer1")
+    db._subscribers["officer_1"]["authorized"] = True
+    db.set_contract_officer("officer_1", True)
+
+    db.register_user("fighter_1", "Fighter1")
+    db._subscribers["fighter_1"]["authorized"] = True
+    db.set_contract_officer("fighter_1", False)
+
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o2", "battleId": "b1", "side": "defender", "color": "yellow", "colorLabel": "🟡 Жовтий"}
+    ]
+    analyzer.get_active_contract_auctions.return_value = [
+        {
+            "auctionId": "auc_1", "battleId": "b1", "side": "defender", "budget": 1000.0,
+            "minimumDamage": 100000, "ratePer1k": 2.0, "roundNumber": 1, "timeRemainingSec": 120,
+            "expiresAt": "2099-01-01T00:00:00Z", "region": "Kyiv", "country": "UA", "flag": "🇺🇦",
+        },
+    ]
+
+    with patch.object(worker, "_get_clan_potential_damage", new=AsyncMock(return_value=500000)), \
+         patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    # Stage 1: ONLY officer_1 received the auction DM
+    assert [c.args[0] for c in send_alert.await_args_list] == ["officer_1"]
+    send_alert.reset_mock()
+
+    # Stage 2: MU acquires contract -> transitions to OFF & broadcasts to ALL subscribers
+    analyzer.has_active_clan_contract.return_value = {
+        "contractId": "c_won_1", "battleId": "b1", "side": "defender", "battleName": "Kyiv"
+    }
+    worker.tick_count = 8  # Next tick (9) triggers regular check: (9 - 1) % 8 == 0
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+        worker.tick_count = 15  # Next OFF regular check (tick 16) -> must NOT duplicate contract-won push
+        await worker.run_scheduler_tick()
+
+    assert worker.contract_scheduler_state == "OFF"
+    won_recipients = sorted([c.args[0] for c in send_alert.await_args_list])
+    assert won_recipients == ["fighter_1", "officer_1"]
+    assert "Контракт взято!" in send_alert.await_args_list[0].args[1]
+
+
+@pytest.mark.anyio
+async def test_clan_potential_damage_stale_cache_fallback_and_expired_auction_filter(tmp_path):
+    """Verifies stale _CLAN_CACHE fallback and expired auction filtering."""
+    worker, _, _, _ = _make_worker(tmp_path)
+    stale_cache = {"default": {"summary": {"clan_pill_available_salvo": 3_500_000}}}
+    stale_times = {"default": 0.0}
+
+    mock_analyzer_instance = MagicMock()
+    mock_analyzer_instance.analyze_clan = AsyncMock(side_effect=RuntimeError("Offline error"))
+    mock_analyzer_instance.close = AsyncMock()
+
+    with patch("clan_analyzer._CLAN_CACHE", stale_cache), \
+         patch("clan_analyzer._CLAN_CACHE_TIME", stale_times), \
+         patch("clan_analyzer.WarEraClanAnalyzer", return_value=mock_analyzer_instance):
+        dmg = await worker._get_clan_potential_damage()
+
+    assert dmg == 3_500_000
+
+    ba = WarEraBattleAnalyzer()
+    past_iso = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
+    future_iso = (datetime.now(timezone.utc) + timedelta(seconds=180)).isoformat().replace("+00:00", "Z")
+    with patch.object(ba, "get_all_battles_intel", new=AsyncMock(return_value=[])), \
+         patch.object(ba, "_call_trpc", new=AsyncMock(return_value={
+             "items": [
+                 {"_id": "exp1", "battle": "b1", "expiresAt": past_iso, "budget": 500, "minimumDamage": 10000},
+                 {"_id": "act1", "battle": "b1", "expiresAt": future_iso, "budget": 600, "minimumDamage": 10000},
+             ]
+         })):
+        auctions = await ba.get_active_contract_auctions()
+    assert [a["auctionId"] for a in auctions] == ["act1"]
+
+
+@pytest.mark.anyio
+async def test_purple_sniper_smart_windowing_zero_wasted_calls(tmp_path):
+    """Makes 0 fetch_ranking calls outside max_sniper_window_minutes and polls ONLY finishing battles inside it."""
+    ba = WarEraBattleAnalyzer()
+    ba.load_metadata = AsyncMock()
+    ba._countries_cache = {}
+    ba._regions_cache = {}
+
+    # Two active battles: b_far has ~60 min left (ticks=0, 0:0 pts); b_near has ~10 min left (250 pts, 25 ticks -> ~5 ticks left = 10m)
+    ba.fetch_active_battles = AsyncMock(return_value=[
+        {
+            "_id": "b_far", "type": "war",
+            "attacker": {"country": "c1"}, "defender": {"country": "c2", "region": "r1"},
+            "currentRound": {"_id": "r_far", "number": 1, "attacker": {"points": 0}, "defender": {"points": 0}, "live": {"ticksCount": 1}},
+        },
+        {
+            "_id": "b_near", "type": "war",
+            "attacker": {"country": "c1"}, "defender": {"country": "c2", "region": "r2"},
+            "currentRound": {"_id": "r_near", "number": 1, "attacker": {"points": 275}, "defender": {"points": 0}, "live": {"ticksCount": 275}},
+        },
+    ])
+    ba.fetch_ranking = AsyncMock(return_value=[])
+
+    # 1. With max_sniper_window_minutes=5 -> both b_far and b_near (>5m) are outside window -> 0 fetch_ranking calls
+    await ba.get_all_battles_intel(force_refresh=True, max_sniper_window_minutes=5)
+    assert ba.fetch_ranking.await_count == 0
+
+    # 2. With max_sniper_window_minutes=15 -> ONLY b_near (inside <=15m window) gets ranking/drop calls, b_far = 0
+    await ba.get_all_battles_intel(force_refresh=True, max_sniper_window_minutes=15)
+    called_targets = [c.args[0] for c in ba.fetch_ranking.await_args_list]
+    assert called_targets == ["r_near"]
+    assert "r_far" not in called_targets
+    assert "b_far" not in called_targets
+
+
+@pytest.mark.anyio
+async def test_officer_auction_claim_button_and_double_bid_prevention(tmp_path):
+    """Verifies officer auction alert has '✅ Я зробив ставку' and prevents double-bidding."""
+    from bot_handlers import handle_callback_query
+
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("off1", "OfficerOne")
+    db._subscribers["off1"]["authorized"] = True
+    db.set_contract_officer("off1", True)
+    db.register_user("off2", "OfficerTwo")
+    db._subscribers["off2"]["authorized"] = True
+    db.set_contract_officer("off2", True)
+
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b1", "side": "attacker", "color": "red", "colorLabel": "🔴 Червоний"}
+    ]
+    analyzer.get_active_contract_auctions.return_value = [
+        {
+            "auctionId": "auc_99", "battleId": "b1", "side": "attacker", "budget": 1200.0,
+            "minimumDamage": 100000, "ratePer1k": 2.0, "roundNumber": 1, "timeRemainingSec": 120,
+            "expiresAt": "2099-01-01T00:00:00Z", "region": "Dnipro", "country": "UA", "flag": "🇺🇦",
+        }
+    ]
+    with patch.object(worker, "_get_clan_potential_damage", new=AsyncMock(return_value=500000)), \
+         patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    sent_markup = send_alert.await_args.kwargs["reply_markup"]
+    all_btns = [b for row in sent_markup["inline_keyboard"] for b in row]
+    assert any(b.get("callback_data") == "auction_claim_auc_99" and "Я зробив ставку" in b.get("text", "") for b in all_btns)
+
+    bot = MagicMock()
+    bot.subscribers_db = db
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+
+    # Officer 1 claims the bid
+    await handle_callback_query(bot, {
+        "id": "cb1",
+        "from": {"username": "OfficerOne", "first_name": "Off1"},
+        "message": {"chat": {"id": "off1"}, "message_id": 101, "text": "📜 Аукціон", "reply_markup": sent_markup},
+        "data": "auction_claim_auc_99",
+    })
+    assert "Ставку зафіксовано" in bot.answer_callback.await_args.args[1]
+    assert "Ставку зробив:" in bot.edit_message.await_args.args[2]
+    assert "@OfficerOne" in bot.edit_message.await_args.args[2]
+
+    # Officer 2 clicks -> warned it's already claimed
+    await handle_callback_query(bot, {
+        "id": "cb2",
+        "from": {"username": "OfficerTwo", "first_name": "Off2"},
+        "message": {"chat": {"id": "off2"}, "message_id": 102, "text": "📜 Аукціон", "reply_markup": sent_markup},
+        "data": "auction_claim_auc_99",
+    })
+    assert "Вже зайняв @OfficerOne" in bot.answer_callback.await_args.args[1]
