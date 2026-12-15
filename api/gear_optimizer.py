@@ -299,6 +299,10 @@ class GearOptimizer:
             has_active_pill = False
             is_build_locked = False
             saved_build = None
+            if custom_health is None:
+                health_curr = health_max
+            if custom_hunger is None:
+                hunger_curr = hunger_max
         else:
             pill_status = player_member.get("pill_status", "READY")
             pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
@@ -740,6 +744,10 @@ class GearOptimizer:
             session_hours = 8.0
             pill_cost = float(consumable_prices.get("cocain", 34.80))
             has_active_pill = False
+            if custom_health is None:
+                health_curr = health_max
+            if custom_hunger is None:
+                hunger_curr = hunger_max
         else:
             pill_status = player_member.get("pill_status", "READY")
             pill_remaining_hours = float(player_member.get("pill_remaining_hours") or 0.0)
