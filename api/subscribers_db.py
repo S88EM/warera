@@ -613,12 +613,28 @@ class SubscribersDB:
         self.save()
         return bool(enabled)
 
-    def get_contract_officer_chat_ids(self) -> List[str]:
-        """Returns authorized chat IDs with is_contract_officer == True."""
+    def is_officer_alerts_enabled(self, chat_id: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        return bool(self._subscribers.get(cid, {}).get("officer_alerts_enabled", True))
+
+    def set_officer_alerts_enabled(self, chat_id: str, enabled: bool) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        self._subscribers[cid]["officer_alerts_enabled"] = bool(enabled)
+        self.save()
+        return bool(enabled)
+
+    def get_contract_officer_chat_ids(self, include_paused: bool = False) -> List[str]:
+        """Returns authorized chat IDs with is_contract_officer == True (excluding paused unless include_paused=True)."""
         self._ensure_fresh()
         return [
             cid for cid, u in self._subscribers.items()
-            if u.get("is_contract_officer", False) and self.is_authorized(cid)
+            if u.get("is_contract_officer", False)
+            and self.is_authorized(cid)
+            and (include_paused or u.get("officer_alerts_enabled", True))
         ]
 
     def get_all_authorized_chat_ids(self) -> List[str]:

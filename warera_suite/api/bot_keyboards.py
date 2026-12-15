@@ -10,6 +10,7 @@ import config
 def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
     user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
     is_admin = subscribers_db.is_admin(chat_id) if chat_id else False
+    is_officer = subscribers_db.is_contract_officer(chat_id) if chat_id else False
     sniper_on = user_prefs.get("sniper_alerts", True)
     contract_on = user_prefs.get("contract_alerts", False)
 
@@ -30,15 +31,26 @@ def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> d
             {"text": "💊 Реген під пігулкою ➡️", "callback_data": "menu_pill_regen"},
         ],
     ]
+    if is_officer:
+        officer_on = subscribers_db.is_officer_alerts_enabled(chat_id)
+        officer_btn = {
+            "text": "📜 Пуші аукціонів: 🟢 ВКЛ" if officer_on else "📜 Пуші аукціонів: 🔴 ВИКЛ",
+            "callback_data": "officer_toggle_alerts",
+        }
+    else:
+        officer_btn = None
+
     if is_admin:
         rows.insert(1, [
             {"text": "📜 Контракти (Аукціони) ➡️", "callback_data": "menu_auctions"},
             {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
         ])
+        if officer_btn:
+            rows.append([officer_btn])
     else:
-        rows.append([
-            {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
-        ])
+        last_row = [officer_btn] if officer_btn else []
+        last_row.append({"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"})
+        rows.append(last_row)
 
     return {"inline_keyboard": rows}
 
@@ -137,7 +149,7 @@ def build_auctions_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
 
     budget_btn = f"≥ {min_budget:g} 🪙" if min_budget > 0 else "Всі"
     rate_btn = f"≥ {min_rate:g} 🪙/1k" if min_rate > 0 else "Всі"
-    officers_count = len(subscribers_db.get_contract_officer_chat_ids())
+    officers_count = len(subscribers_db.get_contract_officer_chat_ids(include_paused=True))
 
     rows = [
         [{"text": "📜 Всі контракти (Аукціони)", "callback_data": "cmd_list_auctions"}],
@@ -162,7 +174,11 @@ def build_contract_officers_keyboard(subscribers_db: Any) -> dict:
         if not subscribers_db.is_authorized(cid):
             continue
         is_off = bool(u.get("is_contract_officer", False))
-        ico = "👮 ✅" if is_off else "👤 ❌"
+        alerts_on = bool(u.get("officer_alerts_enabled", True))
+        if is_off:
+            ico = "👮 ✅" if alerts_on else "👮 ⏸"
+        else:
+            ico = "👤 ❌"
         uname = u.get("username") or u.get("first_name") or cid
         rows.append([{"text": f"{ico} {uname}", "callback_data": f"toggle_officer_{cid}"}])
     rows.append([{"text": "🔙 Назад до контрактів", "callback_data": "menu_auctions"}])

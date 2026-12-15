@@ -333,6 +333,18 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
         return
 
+    elif data == "officer_toggle_alerts":
+        if not bot.subscribers_db.is_contract_officer(chat_id):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
+            return
+        curr = bot.subscribers_db.is_officer_alerts_enabled(chat_id)
+        new_val = bot.subscribers_db.set_officer_alerts_enabled(chat_id, not curr)
+        status_txt = "🟢 УВІМКНЕНО" if new_val else "🔴 ПРИЗУПИНЕНО"
+        await bot.answer_callback(cb_id, f"📜 Пуші аукціонів: {status_txt}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+        return
+
     elif data == "menu_auction_budget":
         if not bot.subscribers_db.is_admin(chat_id):
             await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
@@ -939,6 +951,8 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/auctions_on", "/contracts_on", "/контракти_вкл") or clean_cmd in ("auctions_on", "contracts_on", "контракти_вкл"):
         bot.subscribers_db.set_auction_alerts(chat_id, True)
+        if bot.subscribers_db.is_contract_officer(chat_id):
+            bot.subscribers_db.set_officer_alerts_enabled(chat_id, True)
         curr_budget = bot.subscribers_db.get_user_min_contract_budget(chat_id)
         budget_disp = f"≥ {curr_budget:g} 🪙" if curr_budget > 0 else "від 0 🪙"
         await bot.send_message(
@@ -950,6 +964,8 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/auctions_off", "/contracts_off", "/контракти_викл") or clean_cmd in ("auctions_off", "contracts_off", "контракти_викл"):
         bot.subscribers_db.set_auction_alerts(chat_id, False)
+        if bot.subscribers_db.is_contract_officer(chat_id):
+            bot.subscribers_db.set_officer_alerts_enabled(chat_id, False)
         await bot.send_message(
             chat_id,
             "📜 <b>Аукціони найманських контрактів:</b> Сповіщення <b>ВИМКНЕНО 🔴</b>\n\n"

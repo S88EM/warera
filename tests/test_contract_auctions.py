@@ -370,3 +370,88 @@ def test_officer_ignore_battle_disables_turbo_and_cleans_up_on_finish(tmp_path):
     analyzer.get_all_battles_intel = AsyncMock(return_value=[])
     asyncio.run(worker.check_battles_cycle())
     assert not db.is_battle_ignored("b_green")
+
+
+@pytest.mark.anyio
+async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
+    """Officers can toggle their own auction pushes without losing officer status."""
+    from bot_handlers import handle_callback_query, handle_text_message
+
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("off_a", "OfficerA")
+    db._subscribers["off_a"]["authorized"] = True
+    db.set_contract_officer("off_a", True)
+
+    db.register_user("off_b", "OfficerB")
+    db._subscribers["off_b"]["authorized"] = True
+    db.set_contract_officer("off_b", True)
+
+    db.register_user("fighter_x", "FighterX")
+    db._subscribers["fighter_x"]["authorized"] = True
+
+    with patch("subscribers_db.config.TELEGRAM_CHAT_IDS", []):
+        kb_off = build_main_keyboard(db, "off_a")
+        kb_fig = build_main_keyboard(db, "fighter_x")
+
+    assert "officer_toggle_alerts" in [b["callback_data"] for row in kb_off["inline_keyboard"] for b in row]
+    assert "officer_toggle_alerts" not in [b["callback_data"] for row in kb_fig["inline_keyboard"] for b in row]
+
+    bot = MagicMock()
+    bot.subscribers_db = db
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+    bot.send_message = AsyncMock()
+    bot._is_admin = MagicMock(return_value=False)
+
+    # Officer A pauses via callback button
+    await handle_callback_query(bot, {
+        "id": "cb1",
+        "from": {"id": "off_a"},
+        "data": "officer_toggle_alerts",
+        "message": {"chat": {"id": "off_a"}, "message_id": 10},
+    })
+    assert db.is_contract_officer("off_a") is True
+    assert db.is_officer_alerts_enabled("off_a") is False
+    assert db.get_contract_officer_chat_ids() == ["off_b"]
+    assert set(db.get_contract_officer_chat_ids(include_paused=True)) == {"off_a", "off_b"}
+
+    # Admin officers list shows pause icon for OfficerA
+    officers_kb = build_contract_officers_keyboard(db)
+    off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
+    assert any("OfficerA" in t and "⏸" in t for t in off_texts)
+    assert any("OfficerB" in t and "✅" in t for t in off_texts)
+
+    # Worker sends auction alert only to OfficerB
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b1", "side": "attacker", "color": "red", "colorLabel": "🔴 Червоний"}
+    ]
+    analyzer.get_active_contract_auctions.return_value = [
+        {
+            "auctionId": "auc_pause", "battleId": "b1", "side": "attacker", "budget": 1000.0,
+            "minimumDamage": 100000, "ratePer1k": 2.0, "roundNumber": 1, "timeRemainingSec": 120,
+            "expiresAt": "2099-01-01T00:00:00Z", "region": "Kyiv", "country": "UA", "flag": "🇺🇦",
+        }
+    ]
+    with patch.object(worker, "_get_clan_potential_damage", new=AsyncMock(return_value=500000)), \
+         patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    assert [c.args[0] for c in send_alert.await_args_list] == ["off_b"]
+
+    # Officer A resumes via /auctions_on
+    await handle_text_message(bot, {
+        "chat": {"id": "off_a"},
+        "from": {"id": "off_a"},
+        "text": "/auctions_on",
+    })
+    assert db.is_officer_alerts_enabled("off_a") is True
+    assert set(db.get_contract_officer_chat_ids()) == {"off_a", "off_b"}
+
+    # Officer A pauses via /auctions_off
+    await handle_text_message(bot, {
+        "chat": {"id": "off_a"},
+        "from": {"id": "off_a"},
+        "text": "/auctions_off",
+    })
+    assert db.is_officer_alerts_enabled("off_a") is False
+    assert db.is_contract_officer("off_a") is True
