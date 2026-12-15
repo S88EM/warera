@@ -380,6 +380,32 @@ class WarEraClient:
     async def get_user_by_nick(self, nick: str) -> Optional[Dict[str, Any]]:
         return await self.call_trpc("user.getUserByNick", {"nick": nick})
 
+    async def get_mercenary_contracts(self, mu_id: str) -> List[Dict[str, Any]]:
+        """Fetch mercenary contracts for a military unit via session-authenticated equip client (proxy-enforced)."""
+        if not mu_id:
+            return []
+        if not config.get_market_proxy():
+            return []
+        if not getattr(config, "WARERA_COOKIE", ""):
+            return []
+        url = f"{getattr(config, 'WARERA_EQUIPMENT_API_URL', 'https://api6.warera.io/trpc')}/mercenaryContract.getContracts"
+        client = await self.get_equip_client()
+        try:
+            resp = await client.get(url, params={"input": json.dumps({"muId": mu_id})})
+            resp.raise_for_status()
+            data = resp.json().get("result", {}).get("data", {})
+            if isinstance(data, dict) and "json" in data:
+                data = data["json"]
+            if isinstance(data, list):
+                return [c for c in data if isinstance(c, dict)]
+            if isinstance(data, dict):
+                items = data.get("items") or data.get("contracts") or []
+                if isinstance(items, list):
+                    return [c for c in items if isinstance(c, dict)]
+        except Exception as e:
+            logger.debug(f"Error fetching mercenary contracts for {mu_id}: {e}")
+        return []
+
     async def get_military_unit(self, mu_id: str) -> Optional[Dict[str, Any]]:
         return await self.call_trpc("militaryUnit.getMilitaryUnitById", {"militaryUnitId": mu_id})
 

@@ -455,3 +455,27 @@ async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
     })
     assert db.is_officer_alerts_enabled("off_a") is False
     assert db.is_contract_officer("off_a") is True
+
+
+@pytest.mark.anyio
+async def test_has_active_clan_contract_uses_default_mu_id_and_get_mercenary_contracts():
+    """has_active_clan_contract falls back to DEFAULT_MU_ID and detects active contracts via get_mercenary_contracts."""
+    analyzer = WarEraBattleAnalyzer()
+    analyzer.client = MagicMock()
+    analyzer.client.get_mercenary_contracts = AsyncMock(return_value=[
+        {"_id": "old_c", "battle": "b_old", "isCompleted": True},
+        {"_id": "act_c", "battle": "b_jam", "forCountrySide": "defender", "battleName": "Jamaica"},
+    ])
+    analyzer._call_trpc = AsyncMock(return_value=None)
+    analyzer.client.get_military_unit = AsyncMock(return_value=None)
+
+    with patch("battle_analyzer.config.DEFAULT_MU_ID", "mu_test_123"):
+        res = await analyzer.has_active_clan_contract()
+
+    analyzer.client.get_mercenary_contracts.assert_awaited_once_with("mu_test_123")
+    assert res == {
+        "contractId": "act_c",
+        "battleId": "b_jam",
+        "side": "defender",
+        "battleName": "Jamaica",
+    }
