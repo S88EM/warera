@@ -572,7 +572,13 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
     }
 
     horizon_bd = BattleSniperWorker.compute_salvo_breakdown_for_horizon(clan_report, 120, now_utc=now)
-    assert horizon_bd == {"active": 2_000_000, "if_drink": 3_500_000, "total": 5_500_000}
+    assert horizon_bd == {
+        "active_instant": 1_000_000,
+        "active_regen": 1_000_000,
+        "active": 2_000_000,
+        "if_drink": 3_500_000,
+        "total": 5_500_000,
+    }
 
     horizon_salvo = BattleSniperWorker.compute_salvo_for_horizon(clan_report, 120, now_utc=now)
     assert horizon_salvo == 5_500_000
@@ -598,14 +604,21 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
     )
     assert "Залп за ~2 год:" in msg
     assert "~5 500 000" in msg
-    assert "Вже під табл (WAR): <code>~2 000 000</code>" in msg
-    assert "Якщо вип'ють (WAR): <code>~3 500 000</code>" in msg
+    assert "Прямо зараз під бафом (WAR): <code>~1 000 000</code>" in msg
+    assert "Реген під бафом (WAR): <code>~1 000 000</code>" in msg
+    assert "Без бафу, якщо вип'ють (WAR): <code>~3 500 000</code>" in msg
     assert "✅" in msg
     assert "до 02:00: ~36 919 962" in msg
 
     # Full-battle contract (no round / roundNumber) -> shows "Вся битва" and full WAR salvo until 02:00
     full_bd = BattleSniperWorker.compute_salvo_breakdown_for_horizon(clan_report, None, now_utc=now, full_battle=True)
-    assert full_bd == {"active": 4_000_000, "if_drink": 9_000_000, "total": 13_000_000}
+    assert full_bd == {
+        "active_instant": 1_000_000,
+        "active_regen": 3_000_000,
+        "active": 4_000_000,
+        "if_drink": 9_000_000,
+        "total": 13_000_000,
+    }
     full_msg = worker.build_auction_alert_message(
         {
             "region": "Djibouti",
@@ -629,9 +642,15 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
     assert "Вся битва)" in full_msg
     assert "Р#1" not in full_msg
     assert "Залп клану (до 02:00): <code>~13 000 000</code> ✅" in full_msg
-    assert "Вже під табл (WAR): <code>~4 000 000</code>" in full_msg
-    assert "Якщо вип'ють (WAR): <code>~9 000 000</code>" in full_msg
-    assert full_msg.index("Вже під табл") < full_msg.index("Якщо вип'ють") < full_msg.index("⚔️ Залп клану (до 02:00)")
+    assert "Прямо зараз під бафом (WAR): <code>~1 000 000</code>" in full_msg
+    assert "Реген під бафом (WAR): <code>~3 000 000</code>" in full_msg
+    assert "Без бафу, якщо вип'ють (WAR): <code>~9 000 000</code>" in full_msg
+    assert (
+        full_msg.index("Прямо зараз під бафом")
+        < full_msg.index("Реген під бафом")
+        < full_msg.index("Без бафу, якщо вип'ють")
+        < full_msg.index("⚔️ Залп клану (до 02:00)")
+    )
 
 
 @pytest.mark.anyio

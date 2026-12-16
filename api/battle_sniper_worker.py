@@ -158,7 +158,8 @@ class BattleSniperWorker:
         now = now_utc or datetime.now(timezone.utc)
         horizon_h = max(0.0, float(horizon_minutes) / 60.0) if horizon_minutes is not None else 0.0
         round_end = now + timedelta(hours=horizon_h)
-        active_total = 0
+        active_instant_total = 0
+        active_regen_total = 0
         if_drink_total = 0
 
         for m in members:
@@ -168,12 +169,13 @@ class BattleSniperWorker:
             if status == "ACTIVE":
                 instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
                 regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
+                active_instant_total += round(instant)
                 if full_battle:
-                    active_total += round(instant + regen)
+                    active_regen_total += round(regen)
                 else:
                     rem_h = float(m.get("pill_remaining_hours", 0) or 0)
                     frac = min(1.0, horizon_h / rem_h) if rem_h > 0 else 0.0
-                    active_total += round(instant + regen * frac)
+                    active_regen_total += round(regen * frac)
             elif status == "READY":
                 instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
                 regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
@@ -203,7 +205,10 @@ class BattleSniperWorker:
                 except Exception:
                     continue
 
+        active_total = active_instant_total + active_regen_total
         return {
+            "active_instant": active_instant_total,
+            "active_regen": active_regen_total,
             "active": active_total,
             "if_drink": if_drink_total,
             "total": active_total + if_drink_total,
@@ -378,9 +383,12 @@ class BattleSniperWorker:
                 reset_note = f" (до 02:00: ~{self.format_dmg(clan_potential_dmg)})" if clan_potential_dmg is not None else ""
                 summary_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(horizon_total)}</code> {badge}{reset_note}".strip()
                 if round_salvo_breakdown is not None:
+                    act_inst = round_salvo_breakdown.get("active_instant", round_salvo_breakdown.get("active", 0))
+                    act_reg = round_salvo_breakdown.get("active_regen", 0)
                     salvo_line = (
-                        f"   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>\n"
-                        f"   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
+                        f"   ├ ⚡ Прямо зараз під бафом (WAR): <code>~{self.format_dmg(act_inst)}</code>\n"
+                        f"   ├ 💊 Реген під бафом (WAR): <code>~{self.format_dmg(act_reg)}</code>\n"
+                        f"   └ ➕ Без бафу, якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
                         f"{summary_line}"
                     )
                 else:
@@ -389,9 +397,12 @@ class BattleSniperWorker:
                 salvo_val = horizon_total if (is_full_battle and horizon_total is not None) else clan_potential_dmg
                 summary_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(salvo_val)}</code> {badge}".strip()
                 if is_full_battle and round_salvo_breakdown is not None:
+                    act_inst = round_salvo_breakdown.get("active_instant", round_salvo_breakdown.get("active", 0))
+                    act_reg = round_salvo_breakdown.get("active_regen", 0)
                     salvo_line = (
-                        f"   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>\n"
-                        f"   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
+                        f"   ├ ⚡ Прямо зараз під бафом (WAR): <code>~{self.format_dmg(act_inst)}</code>\n"
+                        f"   ├ 💊 Реген під бафом (WAR): <code>~{self.format_dmg(act_reg)}</code>\n"
+                        f"   └ ➕ Без бафу, якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
                         f"{summary_line}"
                     )
                 else:
