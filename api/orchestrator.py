@@ -28,7 +28,7 @@ class TaskOrchestrator:
         enable_market: bool = True,
         enable_sniper: bool = True,
         enable_clan_tracker: bool = True,
-        enable_market_bot: bool = True,
+        enable_market_bot: bool = False,
         enable_sniper_bot: bool = True,
         enable_web: bool = True,
         web_host: str = "0.0.0.0",

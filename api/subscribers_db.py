@@ -554,16 +554,7 @@ class SubscribersDB:
         return enabled
 
     def set_market_alerts(self, chat_id: str, enabled: bool) -> bool:
-        cid = str(chat_id).strip()
-        # PRIVACY SHIELD: Non-admins cannot enable market alerts under any circumstances!
-        if not self.is_admin(cid):
-            logger.warning(f"Unauthorized attempt by non-admin chat_id={cid} to enable market alerts!")
-            return False
-        if cid not in self._subscribers:
-            self.register_user(cid)
-        self._subscribers[cid]["market_alerts"] = enabled
-        self.save()
-        return enabled
+        return False
 
     def get_user_prefs(self, chat_id: str) -> Dict[str, Any]:
         self._ensure_fresh()
@@ -811,23 +802,8 @@ class SubscribersDB:
         return self.get_contract_officer_chat_ids()
 
     def get_market_chat_ids(self) -> List[str]:
-        """
-        Returns ONLY the admin/owner chat IDs who have market gear alerts enabled.
-        PRIVACY SHIELD: Regular users NEVER receive equipment alerts.
-        """
-        self._ensure_fresh()
-        admin_cids = {str(cid).strip() for cid in config.TELEGRAM_CHAT_IDS}
-        res = []
-        for cid, u in self._subscribers.items():
-            if admin_cids and cid not in admin_cids:
-                continue
-            if u.get("market_alerts", True):
-                res.append(cid)
-
-        # Fallback to configured admin chat IDs if none registered yet
-        if not res and config.TELEGRAM_CHAT_IDS:
-            return [str(cid).strip() for cid in config.TELEGRAM_CHAT_IDS]
-        return res
+        """Cheap market item alerts are disabled."""
+        return []
 
     def set_pill_regen_alerts(self, chat_id: str, enabled: bool) -> bool:
         self._ensure_fresh()

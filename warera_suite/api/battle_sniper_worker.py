@@ -31,12 +31,14 @@ class BattleSniperWorker:
         #    subsequently raises their threshold, they can still receive it while in the sniper window.
         self.alerted_user_rounds: Set[str] = set()
         self.alerted_user_contracts: Set[str] = set()
+        self.alerted_group_bounties: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
         self.alerted_won_contracts: Set[str] = set()
         self.base_tick_seconds: int = 10
         self.tick_count: int = 0
         self.contract_scheduler_state: str = "OFF"
         self.priority_orders: List[Dict[str, Any]] = []
+        self._country_orders: Optional[List[Dict[str, Any]]] = None
         self._last_pill_check_hour: Optional[str] = None
         self.cycle_count = 0
         self.total_alerts_sent = 0
@@ -260,7 +262,13 @@ class BattleSniperWorker:
             except Exception as e:
                 logger.error(f"Failed to send pill regen alert to {cid}: {e}")
 
-    def build_contract_alert_message(self, contract: Dict[str, Any], is_focused: bool = False, focused_side: str = "all") -> str:
+    def build_contract_alert_message(
+        self,
+        contract: Dict[str, Any],
+        is_focused: bool = False,
+        focused_side: str = "all",
+        order_color_label: Optional[str] = None,
+    ) -> str:
         reg = contract.get("region", "Невідомий регіон")
         btype = "Війна" if contract.get("type") == "war" else "Повстання"
         side_label = "Атака" if contract.get("side") == "attacker" else "Оборона"
@@ -283,9 +291,10 @@ class BattleSniperWorker:
                 lines.append("<i>Відстежуються обидві сторони цієї битви</i>")
             return "\n".join(lines)
 
+        order_prefix = f"{order_color_label} • " if order_color_label else ""
         sniper_tag = " 🎯 [15–20 хв]" if contract.get("isSniperWindow") else ""
         return "\n".join([
-            f"💰 <b>Баунті: {reg}</b> (<i>{btype}</i>){sniper_tag}",
+            f"💰 <b>{order_prefix}Баунті: {reg}</b> (<i>{btype}</i>){sniper_tag}",
             f"🛡 {side_label} ({country}) • Р#{r_num} • ~{eta} хв",
             f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
         ])
@@ -529,12 +538,47 @@ class BattleSniperWorker:
                         else:
                             logger.debug(f"Skipping alert for {cid}: min_dmg {min_dmg} > {user_th} or mins {mins_left} > {user_mins}")
 
-        # 2. Process active battle contracts (bounties) for users who opted in or focused
-        target_contract_chat_ids = self.subscribers_db.get_contract_chat_ids()
-        if target_contract_chat_ids:
+        # 2. Process active battle contracts (bounties):
+        #    - Country-order bounties go ONLY to configured Telegram groups (deduplicated per group/topic, no DMs).
+        #    - Personal focused battles (if any) still notify the focusing user via DM.
+        auth_cids = self.subscribers_db.get_all_authorized_chat_ids()
+        group_targets: List[tuple[str, Optional[int]]] = []
+        seen_groups = set()
+        focused_chat_ids: List[str] = []
+        for cid in auth_cids:
+            if self.subscribers_db.get_user_focused_battles(cid):
+                focused_chat_ids.append(cid)
+            gs = self.subscribers_db.get_user_group_settings(cid)
+            g_chat = gs.get("group_chat_id")
+            if gs.get("enabled") and g_chat and gs.get("events", {}).get("bounty", True):
+                topic_id = gs.get("topic_id")
+                g_key = (str(g_chat), topic_id)
+                if g_key not in seen_groups:
+                    seen_groups.add(g_key)
+                    group_targets.append((str(g_chat), topic_id))
+
+        if group_targets or focused_chat_ids:
             try:
                 active_contracts = await self.analyzer.get_active_contracts()
                 active_contract_keys = set()
+
+                global_cfg = self.subscribers_db.get_global_contract_config()
+                auto_orders = bool(global_cfg.get("auto_focus_country_orders", True))
+                if self._country_orders is not None:
+                    orders_source = self._country_orders
+                elif self.priority_orders:
+                    orders_source = self.priority_orders
+                else:
+                    raw_orders = await self.analyzer.get_priority_country_orders()
+                    orders_source = [
+                        o for o in raw_orders
+                        if not self.subscribers_db.is_battle_ignored(o.get("battleId", ""))
+                    ]
+                order_map = {
+                    (o["battleId"], o["side"]): o.get("colorLabel")
+                    for o in orders_source
+                    if o.get("battleId") and o.get("side")
+                }
 
                 for c in active_contracts:
                     b_id = c.get("battleId")
@@ -547,48 +591,57 @@ class BattleSniperWorker:
 
                     url = c.get("wareraUrl", f"https://app.warera.io/battle/{b_id}")
 
-                    for cid in target_contract_chat_ids:
+                    # 2a. Group broadcast strictly aligned with countryOrders (battleId + side)
+                    if group_targets and not (b_id and self.subscribers_db.is_battle_ignored(b_id)):
+                        order_color_label = order_map.get((b_id, side))
+                        if (not auto_orders) or order_color_label:
+                            group_msg: Optional[str] = None
+                            for g_chat, topic_id in group_targets:
+                                group_bounty_key = f"{c_key}_{g_chat}_{topic_id}"
+                                if group_bounty_key in self.alerted_group_bounties:
+                                    continue
+                                if group_msg is None:
+                                    group_msg = self.build_contract_alert_message(
+                                        c,
+                                        order_color_label=order_color_label,
+                                    )
+                                try:
+                                    await self.send_telegram_alert(
+                                        g_chat,
+                                        group_msg,
+                                        url,
+                                        btn_text="💰 Відкрити баунті на WarEra ↗",
+                                        message_thread_id=topic_id,
+                                    )
+                                    self.alerted_group_bounties.add(group_bounty_key)
+                                    await asyncio.sleep(0.05)
+                                except Exception as e:
+                                    logger.error(f"Failed to deliver group bounty alert to {g_chat}: {e}")
+
+                    # 2b. Personal focused battle DMs
+                    for cid in focused_chat_ids:
                         user_contract_key = f"{c_key}_{cid}"
                         if user_contract_key in self.alerted_user_contracts:
                             continue
 
                         user_focused_list = self.subscribers_db.get_user_focused_battles(cid)
-                        is_focused_user = bool(user_focused_list)
-                        matched_focus = next((f for f in user_focused_list if f.get("battle_id") == b_id), None) if is_focused_user else None
-                        focused_side = matched_focus.get("side", "all") if matched_focus else "all"
+                        matched_focus = next((f for f in user_focused_list if f.get("battle_id") == b_id), None)
+                        if not matched_focus:
+                            continue
+                        focused_side = matched_focus.get("side", "all")
+                        if focused_side in ("attacker", "defender") and side != focused_side:
+                            logger.debug(f"Skipping bounty alert for {cid}: bounty side '{side}' != focused side '{focused_side}'")
+                            continue
 
-                        if is_focused_user:
-                            if not matched_focus:
-                                # User is focusing on other battles -> skip to prevent spam!
-                                continue
-                            if focused_side in ("attacker", "defender") and side != focused_side:
-                                logger.debug(f"Skipping bounty alert for {cid}: bounty side '{side}' != focused side '{focused_side}'")
-                                continue
-                            # In focused battle: ALWAYS notify about ANY bounty on the chosen side!
-                            logger.info(f"🎯 Firing FOCUSED bounty alert for {c.get('region')} ({side}) to {cid} (rate: {rate}, side: {focused_side})")
-                        else:
-                            # User is NOT focusing on a specific battle
-                            if not self.subscribers_db.get_user_prefs(cid).get("contract_alerts", False):
-                                continue
-                            user_min_rate = self.subscribers_db.get_user_min_bounty_rate(cid)
-                            if rate < user_min_rate:
-                                logger.debug(f"Skipping bounty alert for {cid}: rate {rate} < min {user_min_rate}")
-                                continue
-                            logger.info(f"💰 Firing bounty alert for {c.get('region')} ({side}) to {cid} (rate: {rate} >= min: {user_min_rate})")
-
-                        msg = self.build_contract_alert_message(c, is_focused=is_focused_user, focused_side=focused_side)
-
+                        logger.info(f"🎯 Firing FOCUSED bounty alert for {c.get('region')} ({side}) to {cid} (rate: {rate}, side: {focused_side})")
+                        msg = self.build_contract_alert_message(c, is_focused=True, focused_side=focused_side)
                         kb = [
-                            [{"text": "💰 Відкрити баунті на WarEra ↗", "url": url}]
-                        ]
-                        if is_focused_user:
-                            kb.append([
+                            [{"text": "💰 Відкрити баунті на WarEra ↗", "url": url}],
+                            [
                                 {"text": "🔄 Змінити сторону", "callback_data": f"focus_select_side_{b_id}"},
-                                {"text": "❌ Зняти фокус", "callback_data": "bounty_unfocus"}
-                            ])
-                        else:
-                            kb.append([{"text": f"🎯 Слідкувати за цією битвою", "callback_data": f"focus_select_side_{b_id}"}])
-
+                                {"text": "❌ Зняти фокус", "callback_data": "bounty_unfocus"},
+                            ],
+                        ]
                         try:
                             await self.send_telegram_alert(
                                 cid,
@@ -597,15 +650,18 @@ class BattleSniperWorker:
                                 btn_text="💰 Відкрити баунті на WarEra ↗",
                                 reply_markup={"inline_keyboard": kb}
                             )
-                            await self._maybe_send_group_ping(cid, "bounty", msg, url, btn_text="💰 Відкрити баунті на WarEra ↗")
                             self.alerted_user_contracts.add(user_contract_key)
                             await asyncio.sleep(0.05)
                         except Exception as e:
-                            logger.error(f"Failed to deliver bounty alert to {cid}: {e}")
+                            logger.error(f"Failed to deliver focused bounty alert to {cid}: {e}")
 
-                # Cleanup old contract keys
+                # Cleanup old contract/bounty keys
                 self.alerted_user_contracts = {
                     k for k in self.alerted_user_contracts
+                    if any(k.startswith(f"{active_k}_") for active_k in active_contract_keys)
+                }
+                self.alerted_group_bounties = {
+                    k for k in self.alerted_group_bounties
                     if any(k.startswith(f"{active_k}_") for active_k in active_contract_keys)
                 }
             except Exception as e:
@@ -751,6 +807,7 @@ class BattleSniperWorker:
         should_run_regular = (self.tick_count - 1) % regular_period == 0
 
         if should_run_regular:
+            orders_fetched = False
             if self.subscribers_db.is_contract_paused():
                 self.contract_scheduler_state = "OFF"
                 self.priority_orders = []
@@ -762,14 +819,23 @@ class BattleSniperWorker:
                     await self._broadcast_contract_won(active_contract)
                 else:
                     raw_orders = await self.analyzer.get_priority_country_orders()
+                    orders_fetched = True
                     self.priority_orders = [
                         o for o in raw_orders
                         if not self.subscribers_db.is_battle_ignored(o.get("battleId", ""))
                     ]
+                    self._country_orders = self.priority_orders
                     global_cfg = self.subscribers_db.get_global_contract_config()
                     has_orders = bool(self.priority_orders) and bool(global_cfg.get("auto_focus_country_orders", True))
                     manual_ovr = bool(global_cfg.get("manual_override", False))
                     self.contract_scheduler_state = "TURBO_10S" if (has_orders or manual_ovr) else "OFF"
+
+            if not orders_fetched:
+                raw_orders = await self.analyzer.get_priority_country_orders()
+                self._country_orders = [
+                    o for o in raw_orders
+                    if not self.subscribers_db.is_battle_ignored(o.get("battleId", ""))
+                ]
 
             await self.check_battles_cycle()
 

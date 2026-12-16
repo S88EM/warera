@@ -42,9 +42,9 @@ class EquipmentScannerApp:
         self.cycle_count = 0
         self.total_alerts_sent = 0
         self.wake_event = asyncio.Event()
-        self.tg_bot = TelegramBotController(self) if config.TELEGRAM_BOT_TOKEN else None
+        self.tg_bot = None
 
-        # Live Web Dashboard & Ingress state
+        # Live Web Dashboard & Ingress state (cache for website build optimizer)
         self.deals_history = []
         self.active_deals = {}
         self.latest_market_offers = {}
@@ -274,48 +274,13 @@ class EquipmentScannerApp:
         tasks = [fetch_item(code) for code in items]
         results = await asyncio.gather(*tasks)
 
-        found = 0
-        new_active_deals = {}
-
         for item_code, offers, err in results:
             if err or not offers:
                 continue
 
             self.latest_market_offers[item_code] = offers
-            opps = self.analyzer.analyze_offers(item_code, offers)
-            for opp in opps:
-                deal_dict = {
-                    "id": opp.offer_id,
-                    "item_code": opp.item_code,
-                    "item_name": opp.item_name,
-                    "rarity": opp.rarity,
-                    "tier": opp.tier,
-                    "price": opp.price,
-                    "reference_price": opp.reference_price,
-                    "discount_pct": round(opp.discount_pct, 1),
-                    "potential_profit": round(opp.potential_profit, 2),
-                    "skills": opp.skills,
-                    "roll_quality": round(opp.roll_quality, 1),
-                    "is_god_roll": opp.roll_quality >= self.analyzer.god_roll_threshold,
-                    "state": opp.state,
-                    "notes": opp.notes,
-                    "opp_type": opp.opp_type,
-                    "url": f"https://app.warera.io/market/equipments?item={opp.item_code}",
-                    "timestamp": now_str,
-                    "time_iso": datetime.now().isoformat(),
-                }
-                new_active_deals[opp.offer_id] = deal_dict
 
-                if not self.analyzer.is_offer_seen(opp.offer_id):
-                    self.analyzer.mark_offer_seen(opp.offer_id)
-                    found += 1
-                    self.deals_history.insert(0, deal_dict)
-                    if len(self.deals_history) > 200:
-                        self.deals_history.pop()
-                    await self.notifier.notify_equipment(opp)
-
-        self.active_deals = new_active_deals
-        self.total_alerts_sent += found
+        self.active_deals = {}
 
         # Persist top-3 cheapest active offers for T3-T6 & consumables into persistent JSON cache
         try:
@@ -325,13 +290,9 @@ class EquipmentScannerApp:
         except Exception as cache_err:
             console.print(f"[dim yellow]⚠️ Помилка оновлення кешу ринку: {cache_err}[/dim yellow]")
 
-        status_msg = f"[dim][{now_str}][/dim] Спорядження #{cycle_num} ({len(items)} кат.):"
-        if found > 0:
-            status_msg += f" [bold green]Знайдено аномалій: {found}![/bold green]"
-        else:
-            status_msg += " [dim]Аномалій не виявлено.[/dim]"
+        status_msg = f"[dim][{now_str}][/dim] Оновлено кеш ринку #{cycle_num} ({len(items)} кат.)."
         console.print(status_msg)
-        return found
+        return 0
 
     async def start(self, start_web: bool = True, start_telegram_bot: bool = True):
         self.event_loop = asyncio.get_running_loop()
@@ -355,12 +316,8 @@ class EquipmentScannerApp:
         console.print("=" * 65)
         
         mode_text = "[bold green]⚡ Реальний час (відкриті ордери ринку)[/bold green]" if self.pricing_mode == "live" else "[bold yellow]📜 3-денна історія угод (SQLite база)[/bold yellow]"
-        tg_status = f"[green]Увімкнено (особисті повідомлення, {len(config.TELEGRAM_CHAT_IDS)} чат)[/green]" if config.TELEGRAM_BOT_TOKEN and config.TELEGRAM_CHAT_IDS else "[yellow]Вимкнено (лише консоль)[/yellow]"
-        console.print(f"🔄 Режим оцінки ціни: {mode_text}")
-        console.print(f"⏱ Інтервал сканування: [bold]{self.scan_interval} сек[/bold]")
-        console.print(f"🎯 Поріг знижки/демпінгу: [bold]{config.EQUIPMENT_MIN_DISCOUNT}%[/bold]")
-        console.print(f"🌟 Поріг топ-ролу (God Roll): [bold]{config.EQUIPMENT_GOD_ROLL_THRESHOLD}% якості[/bold]")
-        console.print(f"📱 Telegram сповіщення: {tg_status}")
+        console.print(f"⏱ Інтервал оновлення кешу ринку: [bold]{self.scan_interval} сек[/bold]")
+        console.print("📱 Сповіщення про дешеві речі: [yellow]Вимкнено (лише підбір білда на сайті)[/yellow]")
         
         items_str = ", ".join(config.EQUIPMENT_TO_MONITOR)
         console.print(f"⚔️ Категорії ({len(config.EQUIPMENT_TO_MONITOR)}): [bold]{items_str}[/bold]")

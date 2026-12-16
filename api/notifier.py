@@ -68,12 +68,8 @@ class Notifier:
             console.print(f"[bold red]❌ Виняток Telegram ({chat_id}): {e}[/bold red]")
 
     async def notify_equipment(self, opp):
-        # 1. Console notification
-        self._notify_equipment_console(opp)
-
-        # 2. Telegram notification
-        if config.ENABLE_TELEGRAM_ALERTS and self.telegram_token and self.telegram_chat_ids:
-            await self._notify_equipment_telegram(opp)
+        # Cheap market gear notifications are disabled; only website build optimizer remains.
+        return
 
     def _notify_equipment_console(self, opp):
         stats_str = ", ".join(f"{k}: {v}" for k, v in opp.skills.items())

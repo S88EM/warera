@@ -719,3 +719,105 @@ async def test_quiet_hours_blocks_dm_22_to_10_and_allows_daytime_and_groups(tmp_
     kb = build_main_keyboard(db, "q1")
     all_texts = [b["text"] for row in kb["inline_keyboard"] for b in row]
     assert any("Тихий режим (22–10): 🟢 ВКЛ" in t for t in all_texts)
+
+
+@pytest.mark.anyio
+async def test_bounty_alerts_follow_country_orders_and_side_to_group_only(tmp_path):
+    """Bounty alerts match countryOrders (battleId + side) and send deduplicated messages ONLY to Telegram groups."""
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+
+    # Two users share the same group/topic, both have contract_alerts=True (old DM flag)
+    for uid in ("u1", "u2"):
+        db.register_user(uid, f"User_{uid}")
+        db._subscribers[uid]["authorized"] = True
+        db.set_contract_alerts(uid, True)
+        db.set_user_group_chat(uid, "-100777", topic_id=15)
+        db.set_user_group_ping_enabled(uid, True)
+
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b_order", "side": "attacker", "color": "priority", "colorLabel": "🔴/🟡 Наказ"}
+    ]
+    analyzer.get_active_contracts = AsyncMock(return_value=[
+        {
+            "battleId": "b_order", "roundId": "r1", "roundNumber": 1, "type": "war",
+            "region": "Kyiv", "side": "attacker", "country": "Ukraine", "flag": "🇺🇦",
+            "ratePer1k": 0.12, "pool": 5000.0, "effectiveAt": "t1", "etaMinutes": 25,
+            "wareraUrl": "https://app.warera.io/battle/b_order",
+        },
+        {
+            "battleId": "b_order", "roundId": "r1", "roundNumber": 1, "type": "war",
+            "region": "Kyiv", "side": "defender", "country": "Enemy", "flag": "🏴",
+            "ratePer1k": 0.50, "pool": 9000.0, "effectiveAt": "t1", "etaMinutes": 25,
+            "wareraUrl": "https://app.warera.io/battle/b_order",
+        },
+        {
+            "battleId": "b_other", "roundId": "r2", "roundNumber": 1, "type": "war",
+            "region": "Other", "side": "attacker", "country": "Other", "flag": "🏳️",
+            "ratePer1k": 0.80, "pool": 12000.0, "effectiveAt": "t2", "etaMinutes": 15,
+            "wareraUrl": "https://app.warera.io/battle/b_other",
+        },
+    ])
+
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+        # Second regular tick with same bounty -> deduplicated, 0 new alerts
+        worker.tick_count = 8
+        await worker.run_scheduler_tick()
+
+    assert send_alert.await_count == 1
+    call = send_alert.await_args
+    assert str(call.args[0]) == "-100777"
+    assert call.kwargs.get("message_thread_id") == 15
+    assert "🔴/🟡 Наказ" in call.args[1]
+    assert "Kyiv" in call.args[1]
+    assert "Атака" in call.args[1]
+
+
+@pytest.mark.anyio
+async def test_bounty_alerts_work_when_contract_paused_and_respect_ignore_and_toggle(tmp_path):
+    """Bounty alerts still fire when contract auctions are paused, skip ignored battles, and respect bounty event toggle."""
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+
+    db.register_user("u1", "User1")
+    db._subscribers["u1"]["authorized"] = True
+    db.set_user_group_chat("u1", "-100888", topic_id=None)
+    db.set_user_group_ping_enabled("u1", True)
+    db.set_contract_paused(True, battle_id="b_some")
+
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b1", "side": "defender", "color": "priority", "colorLabel": "🔴/🟡 Наказ"},
+        {"orderId": "o2", "battleId": "b_ign", "side": "attacker", "color": "priority", "colorLabel": "🔴/🟡 Наказ"},
+    ]
+    db.ignore_battle("b_ign")
+
+    analyzer.get_active_contracts = AsyncMock(return_value=[
+        {
+            "battleId": "b1", "roundId": "r1", "roundNumber": 2, "type": "resistance",
+            "region": "Lviv", "side": "defender", "country": "Ukraine", "flag": "🇺🇦",
+            "ratePer1k": 0.25, "pool": 3000.0, "effectiveAt": "t1", "etaMinutes": 18,
+            "wareraUrl": "https://app.warera.io/battle/b1",
+        },
+        {
+            "battleId": "b_ign", "roundId": "r1", "roundNumber": 1, "type": "war",
+            "region": "Ignored", "side": "attacker", "country": "Ukraine", "flag": "🇺🇦",
+            "ratePer1k": 0.30, "pool": 4000.0, "effectiveAt": "t1", "etaMinutes": 18,
+            "wareraUrl": "https://app.warera.io/battle/b_ign",
+        },
+    ])
+
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    assert send_alert.await_count == 1
+    assert "Lviv" in send_alert.await_args.args[1]
+
+    # Disable bounty group event -> new bounty is NOT sent
+    send_alert.reset_mock()
+    db.toggle_user_group_event("u1", "bounty")
+    analyzer.get_active_contracts.return_value[0]["ratePer1k"] = 0.40
+    worker.tick_count = 5
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+
+    assert send_alert.await_count == 0
+
