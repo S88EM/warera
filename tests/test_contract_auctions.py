@@ -650,3 +650,32 @@ async def test_shared_active_contract_file_integration(tmp_path, monkeypatch):
     res_stale = await analyzer.has_active_clan_contract("69af3162a583a3b5f9941e71")
     assert res_stale is None
     analyzer._call_trpc.assert_awaited()
+
+
+@pytest.mark.anyio
+async def test_contract_won_broadcasts_once_per_configured_group(tmp_path):
+    """Contract won push sends DMs to all authorized users AND sends once per unique group chat/topic."""
+    worker, db, analyzer, send_alert = _make_worker(tmp_path)
+    db.register_user("u1", "UserOne")
+    db._subscribers["u1"]["authorized"] = True
+    db.set_user_group_chat("u1", "-100999", 42)
+    db.set_user_group_ping_enabled("u1", True)
+
+    db.register_user("u2", "UserTwo")
+    db._subscribers["u2"]["authorized"] = True
+    db.set_user_group_chat("u2", "-100999", 42)
+    db.set_user_group_ping_enabled("u2", True)
+
+    await worker._broadcast_contract_won({
+        "contractId": "c_won_grp",
+        "battleId": "b_ebf",
+        "side": "defender",
+        "battleName": "Eastern Burkina Faso",
+    })
+
+    # 2 DMs + 1 deduplicated group message = 3 calls
+    assert send_alert.await_count == 3
+    group_calls = [c for c in send_alert.await_args_list if str(c.args[0]) == "-100999"]
+    assert len(group_calls) == 1
+    assert group_calls[0].kwargs.get("message_thread_id") == 42
+    assert "Контракт взято!" in group_calls[0].args[1]

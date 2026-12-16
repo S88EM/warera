@@ -200,6 +200,7 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
     s_ev = "🎯 Фіол: ✅" if ev.get("sniper", True) else "🎯 Фіол: ❌"
     b_ev = "💰 Баунті: ✅" if ev.get("bounty", True) else "💰 Баунті: ❌"
     a_ev = "📜 Контракти: ✅" if ev.get("auction", True) else "📜 Контракти: ❌"
+    cw_ev = "⚔️ Взятий контракт: ✅" if ev.get("contract_won", True) else "⚔️ Взятий контракт: ❌"
 
     return {
         "inline_keyboard": [
@@ -211,6 +212,7 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
                 {"text": b_ev, "callback_data": "group_toggle_ev_bounty"},
                 {"text": a_ev, "callback_data": "group_toggle_ev_auction"},
             ],
+            [{"text": cw_ev, "callback_data": "group_toggle_ev_contract_won"}],
             [{"text": "🔙 Головне меню", "callback_data": "menu_main"}],
         ]
     }

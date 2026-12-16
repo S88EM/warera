@@ -623,12 +623,38 @@ class BattleSniperWorker:
             f"⚔️ <b>Контракт взято! Вливаємо шкоду...</b>\n"
             f"📍 {b_name} • 🛡 {side_label}"
         )
-        for cid in self.subscribers_db.get_all_authorized_chat_ids():
+        auth_cids = self.subscribers_db.get_all_authorized_chat_ids()
+        for cid in auth_cids:
             try:
                 await self.send_telegram_alert(cid, msg, url, btn_text="⚔️ У бій на WarEra ↗")
                 await asyncio.sleep(0.05)
             except Exception as e:
                 logger.error(f"Failed to send contract-won push to {cid}: {e}")
+
+        # Send a single deduplicated announcement to each configured group chat/topic
+        sent_groups = set()
+        for cid in auth_cids:
+            try:
+                gs = self.subscribers_db.get_user_group_settings(cid)
+                g_chat = gs.get("group_chat_id")
+                if not gs.get("enabled") or not g_chat:
+                    continue
+                if not gs.get("events", {}).get("contract_won", True):
+                    continue
+                g_key = (str(g_chat), gs.get("topic_id"))
+                if g_key in sent_groups:
+                    continue
+                sent_groups.add(g_key)
+                await self.send_telegram_alert(
+                    str(g_chat),
+                    msg,
+                    url,
+                    btn_text="⚔️ У бій на WarEra ↗",
+                    message_thread_id=gs.get("topic_id"),
+                )
+                await asyncio.sleep(0.05)
+            except Exception as e:
+                logger.error(f"Failed to send contract-won push to group {g_chat}: {e}")
 
     async def _process_contract_auctions(self):
         """Stage 1: Polls contract auctions in TURBO_10S and DMs ONLY is_contract_officer subscribers."""
