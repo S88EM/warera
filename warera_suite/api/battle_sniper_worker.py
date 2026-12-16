@@ -59,6 +59,9 @@ class BattleSniperWorker:
         return f"{val:,}".replace(",", " ")
 
     async def send_telegram_alert(self, chat_id: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗", reply_markup: Optional[Dict[str, Any]] = None, message_thread_id: Optional[int] = None):
+        if not str(chat_id).startswith("-") and self.subscribers_db.is_in_quiet_hours(str(chat_id)):
+            logger.debug(f"Skipping DM alert to {chat_id} due to quiet hours (22:00-10:00)")
+            return
         token = config.TELEGRAM_SNIPER_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN
         if not token:
             return
@@ -624,14 +627,7 @@ class BattleSniperWorker:
             f"📍 {b_name} • 🛡 {side_label}"
         )
         auth_cids = self.subscribers_db.get_all_authorized_chat_ids()
-        for cid in auth_cids:
-            try:
-                await self.send_telegram_alert(cid, msg, url, btn_text="⚔️ У бій на WarEra ↗")
-                await asyncio.sleep(0.05)
-            except Exception as e:
-                logger.error(f"Failed to send contract-won push to {cid}: {e}")
-
-        # Send a single deduplicated announcement to each configured group chat/topic
+        # Send a single deduplicated announcement ONLY to configured group chats/topics (no DMs)
         sent_groups = set()
         for cid in auth_cids:
             try:

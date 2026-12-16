@@ -40,17 +40,22 @@ def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> d
     else:
         officer_btn = None
 
+    quiet_on = subscribers_db.is_quiet_hours_enabled(chat_id) if (chat_id and hasattr(subscribers_db, "is_quiet_hours_enabled")) else False
+    quiet_text = "🌙 Тихий режим (22–10): 🟢 ВКЛ" if quiet_on else "🌙 Тихий режим (22–10): ⚪ ВИКЛ"
+
     if is_admin:
         rows.insert(1, [
             {"text": "📜 Контракти (Аукціони) ➡️", "callback_data": "menu_auctions"},
             {"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"},
         ])
+        rows.append([{"text": quiet_text, "callback_data": "toggle_quiet_hours"}])
         if officer_btn:
             rows.append([officer_btn])
     else:
         last_row = [officer_btn] if officer_btn else []
         last_row.append({"text": "🔄 Оновити статус", "callback_data": "sniper_cmd_status"})
         rows.append(last_row)
+        rows.append([{"text": quiet_text, "callback_data": "toggle_quiet_hours"}])
 
     return {"inline_keyboard": rows}
 

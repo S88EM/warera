@@ -144,7 +144,9 @@ async def test_two_stage_routing_officers_only_for_auctions_and_all_for_contract
     assert [c.args[0] for c in send_alert.await_args_list] == ["officer_1"]
     send_alert.reset_mock()
 
-    # Stage 2: MU acquires contract -> transitions to OFF & broadcasts to ALL subscribers
+    # Stage 2: MU acquires contract -> transitions to OFF & sends ONLY to configured group (no DMs)
+    db.set_user_group_chat("officer_1", "-100888")
+    db.set_user_group_ping_enabled("officer_1", True)
     analyzer.has_active_clan_contract.return_value = {
         "contractId": "c_won_1", "battleId": "b1", "side": "defender", "battleName": "Kyiv"
     }
@@ -155,8 +157,8 @@ async def test_two_stage_routing_officers_only_for_auctions_and_all_for_contract
         await worker.run_scheduler_tick()
 
     assert worker.contract_scheduler_state == "OFF"
-    won_recipients = sorted([c.args[0] for c in send_alert.await_args_list])
-    assert won_recipients == ["fighter_1", "officer_1"]
+    won_recipients = [c.args[0] for c in send_alert.await_args_list]
+    assert won_recipients == ["-100888"]
     assert "Контракт взято!" in send_alert.await_args_list[0].args[1]
 
 
@@ -673,9 +675,47 @@ async def test_contract_won_broadcasts_once_per_configured_group(tmp_path):
         "battleName": "Eastern Burkina Faso",
     })
 
-    # 2 DMs + 1 deduplicated group message = 3 calls
-    assert send_alert.await_count == 3
+    # Only 1 deduplicated group message (no DMs)
+    assert send_alert.await_count == 1
     group_calls = [c for c in send_alert.await_args_list if str(c.args[0]) == "-100999"]
     assert len(group_calls) == 1
     assert group_calls[0].kwargs.get("message_thread_id") == 42
     assert "Контракт взято!" in group_calls[0].args[1]
+
+
+@pytest.mark.anyio
+async def test_quiet_hours_blocks_dm_22_to_10_and_allows_daytime_and_groups(tmp_path):
+    """Quiet hours (22:00-10:00) suppresses DMs during 22-10 when enabled, while allowing daytime and group chats."""
+    worker, db, _, _ = _make_worker(tmp_path)
+    db.register_user("q1", "QuietUser")
+    db._subscribers["q1"]["authorized"] = True
+
+    assert db.is_quiet_hours_enabled("q1") is False
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 23, 30)) is False
+
+    assert db.toggle_quiet_hours("q1") is True
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 22, 0)) is True
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 3, 15)) is True
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 9, 59)) is True
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 10, 0)) is False
+    assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 21, 59)) is False
+
+    # Verify send_telegram_alert skips DM during quiet hours but still sends to group chats
+    real_worker = BattleSniperWorker(check_interval=50)
+    real_worker.subscribers_db = db
+    real_worker._http_client = MagicMock()
+    real_worker._http_client.is_closed = False
+    real_worker._http_client.post = AsyncMock(return_value=MagicMock(status_code=200))
+
+    with patch("battle_sniper_worker.config.TELEGRAM_SNIPER_BOT_TOKEN", "tok"), \
+         patch.object(db, "is_in_quiet_hours", side_effect=lambda cid: cid == "q1"):
+        await real_worker.send_telegram_alert("q1", "DM test", "https://app.warera.io")
+        real_worker._http_client.post.assert_not_called()
+
+        await real_worker.send_telegram_alert("-10012345", "Group test", "https://app.warera.io")
+        assert real_worker._http_client.post.await_count == 1
+
+    # Verify keyboard shows quiet hours button
+    kb = build_main_keyboard(db, "q1")
+    all_texts = [b["text"] for row in kb["inline_keyboard"] for b in row]
+    assert any("Тихий режим (22–10): 🟢 ВКЛ" in t for t in all_texts)

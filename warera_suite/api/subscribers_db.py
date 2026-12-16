@@ -604,6 +604,35 @@ class SubscribersDB:
         cid = str(chat_id).strip()
         return bool(self._subscribers.get(cid, {}).get("is_contract_officer", False))
 
+    def is_quiet_hours_enabled(self, chat_id: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        return bool(self._subscribers.get(cid, {}).get("quiet_hours", False))
+
+    def toggle_quiet_hours(self, chat_id: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        new_val = not bool(self._subscribers[cid].get("quiet_hours", False))
+        self._subscribers[cid]["quiet_hours"] = new_val
+        self.save()
+        return new_val
+
+    def is_in_quiet_hours(self, chat_id: str, now_dt: Optional[Any] = None) -> bool:
+        """Returns True if quiet hours (22:00-10:00) are enabled for this user and active right now."""
+        if not self.is_quiet_hours_enabled(chat_id):
+            return False
+        from datetime import datetime
+        if now_dt is None:
+            try:
+                from zoneinfo import ZoneInfo
+                now_dt = datetime.now(ZoneInfo("Europe/Kyiv"))
+            except Exception:
+                now_dt = datetime.now()
+        hour = int(getattr(now_dt, "hour", 0))
+        return hour >= 22 or hour < 10
+
     def set_contract_officer(self, chat_id: str, enabled: bool) -> bool:
         self._ensure_fresh()
         cid = str(chat_id).strip()

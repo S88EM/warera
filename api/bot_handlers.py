@@ -440,6 +440,14 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
         return
 
+    elif data == "toggle_quiet_hours":
+        new_val = bot.subscribers_db.toggle_quiet_hours(chat_id)
+        status_txt = "🌙 Тихий режим (22:00–10:00) УВІМКНЕНО" if new_val else "☀️ Тихий режим ВИМКНЕНО"
+        await bot.answer_callback(cb_id, status_txt)
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, "⚙️ <b>Головне меню керування</b>", build_main_keyboard(bot.subscribers_db, chat_id))
+        return
+
     elif data == "officer_toggle_alerts":
         if not bot.subscribers_db.is_contract_officer(chat_id):
             await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
