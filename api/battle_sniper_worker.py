@@ -32,9 +32,7 @@ class BattleSniperWorker:
         self.alerted_user_rounds: Set[str] = set()
         self.alerted_user_contracts: Set[str] = set()
         self.alerted_group_bounties: Set[str] = set()
-        self.alerted_discord_bounties: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
-        self.alerted_discord_auctions: Set[str] = set()
         self.alerted_won_contracts: Set[str] = set()
         self.base_tick_seconds: int = 10
         self.tick_count: int = 0
@@ -96,30 +94,6 @@ class BattleSniperWorker:
                 logger.error(f"Failed to send sniper alert to {chat_id}: {r.text}")
         except Exception as e:
             logger.error(f"Error sending sniper alert to {chat_id}: {e}")
-
-    @staticmethod
-    def _html_to_discord_markdown(text: str) -> str:
-        import re
-        out = text.replace("<b>", "**").replace("</b>", "**")
-        out = out.replace("<i>", "*").replace("</i>", "*")
-        out = out.replace("<code>", "`").replace("</code>", "`")
-        out = re.sub(r"<[^>]+>", "", out)
-        return out
-
-    async def send_discord_alert(self, text: str, battle_url: Optional[str] = None):
-        webhook = str(getattr(config, "DISCORD_WEBHOOK_URL", "") or "").strip()
-        if not webhook:
-            return
-        client = await self.get_client()
-        content = self._html_to_discord_markdown(text)
-        if battle_url:
-            content = f"{content}\n🔗 <{battle_url}>"
-        try:
-            r = await client.post(webhook, json={"content": content})
-            if r.status_code not in (200, 204):
-                logger.error(f"Failed to send Discord alert ({r.status_code}): {r.text}")
-        except Exception as e:
-            logger.error(f"Error sending Discord alert: {e}")
 
     async def _maybe_send_group_ping(self, cid: str, event_type: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗"):
         """Sends a duplicate alert with user ping to the configured group chat/topic if enabled."""
@@ -649,8 +623,7 @@ class BattleSniperWorker:
                     seen_groups.add(g_key)
                     group_targets.append((str(g_chat), topic_id))
 
-        has_discord = bool(str(getattr(config, "DISCORD_WEBHOOK_URL", "") or "").strip())
-        if group_targets or focused_chat_ids or has_discord:
+        if group_targets or focused_chat_ids:
             try:
                 active_contracts = await self.analyzer.get_active_contracts()
                 active_contract_keys = set()
@@ -684,8 +657,8 @@ class BattleSniperWorker:
 
                     url = c.get("wareraUrl", f"https://app.warera.io/battle/{b_id}")
 
-                    # 2a. Group & Discord broadcast strictly aligned with countryOrders (battleId + side)
-                    if (group_targets or has_discord) and not (b_id and self.subscribers_db.is_battle_ignored(b_id)):
+                    # 2a. Group broadcast strictly aligned with countryOrders (battleId + side)
+                    if group_targets and not (b_id and self.subscribers_db.is_battle_ignored(b_id)):
                         order_color_label = order_map.get((b_id, side))
                         if (not auto_orders) or order_color_label:
                             group_msg: Optional[str] = None
@@ -710,15 +683,6 @@ class BattleSniperWorker:
                                     await asyncio.sleep(0.05)
                                 except Exception as e:
                                     logger.error(f"Failed to deliver group bounty alert to {g_chat}: {e}")
-
-                            if has_discord and c_key not in self.alerted_discord_bounties:
-                                if group_msg is None:
-                                    group_msg = self.build_contract_alert_message(
-                                        c,
-                                        order_color_label=order_color_label,
-                                    )
-                                await self.send_discord_alert(group_msg, url)
-                                self.alerted_discord_bounties.add(c_key)
 
                     # 2b. Personal focused battle DMs
                     for cid in focused_chat_ids:
@@ -766,10 +730,6 @@ class BattleSniperWorker:
                     k for k in self.alerted_group_bounties
                     if any(k.startswith(f"{active_k}_") for active_k in active_contract_keys)
                 }
-                self.alerted_discord_bounties = {
-                    k for k in self.alerted_discord_bounties
-                    if k in active_contract_keys
-                }
             except Exception as e:
                 logger.error(f"Error checking active contracts in worker cycle: {e}")
 
@@ -813,15 +773,13 @@ class BattleSniperWorker:
                 await asyncio.sleep(0.05)
             except Exception as e:
                 logger.error(f"Failed to send contract-won push to group {g_chat}: {e}")
-        await self.send_discord_alert(msg, url)
 
     async def _process_contract_auctions(self):
         """Stage 1: Polls contract auctions in TURBO_10S and DMs ONLY is_contract_officer subscribers."""
         if self.subscribers_db.is_contract_paused():
             return
         officer_cids = self.subscribers_db.get_contract_officer_chat_ids()
-        has_discord = bool(str(getattr(config, "DISCORD_WEBHOOK_URL", "") or "").strip())
-        if not officer_cids and not has_discord:
+        if not officer_cids:
             return
         global_cfg = self.subscribers_db.get_global_contract_config()
         min_budget = float(global_cfg.get("min_budget", 0.0) or 0.0)
@@ -909,33 +867,9 @@ class BattleSniperWorker:
                     except Exception as e:
                         logger.error(f"Failed to deliver auction alert to {cid}: {e}")
 
-                if has_discord and a_id not in self.alerted_discord_auctions:
-                    if cached_auction_msg is None:
-                        is_full = bool(a.get("isFullBattle")) or (
-                            a.get("roundId") is None and a.get("roundNumber") is None
-                        )
-                        round_salvo_bd = self.compute_salvo_breakdown_for_horizon(
-                            clan_report,
-                            a.get("roundEtaMinutes"),
-                            full_battle=is_full,
-                        )
-                        cached_auction_msg = self.build_auction_alert_message(
-                            a,
-                            clan_potential_dmg=clan_potential_dmg,
-                            order_color_label=order_color_label,
-                            round_salvo_dmg=round_salvo_bd["total"] if round_salvo_bd is not None else None,
-                            round_salvo_breakdown=round_salvo_bd,
-                        )
-                    await self.send_discord_alert(cached_auction_msg, url)
-                    self.alerted_discord_auctions.add(a_id)
-
             self.alerted_user_auctions = {
                 k for k in self.alerted_user_auctions
                 if k.rsplit("_", 1)[0] in active_auction_ids
-            }
-            self.alerted_discord_auctions = {
-                k for k in self.alerted_discord_auctions
-                if k in active_auction_ids
             }
         except Exception as e:
             logger.error(f"Error checking contract auctions in worker cycle: {e}")

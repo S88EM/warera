@@ -1,6 +1,6 @@
 name: "WarEra Suite"
 slug: "warera_suite"
-version: "2.3.89"
+version: "2.3.88"
 description: "Автономний комплекс для WarEra: Штаб клану (підбір білда за ринковою ціною), Purple Sniper, контракти та баунті в Telegram"
 url: "https://warera.io"
 arch:
@@ -39,7 +39,6 @@ options:
   sniper_bot_password: ""
   sniper_max_damage: 75000
   telegram_chat_id: ""
-  discord_webhook_url: ""
   warera_api_key: ""
   warera_cookie: ""
   warera_x_vid: ""
@@ -68,7 +67,6 @@ schema:
   sniper_bot_password: password?
   sniper_max_damage: int(5000,5000000)?
   telegram_chat_id: str?
-  discord_webhook_url: password?
   warera_api_key: password?
   warera_cookie: str?
   warera_x_vid: str?
