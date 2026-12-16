@@ -376,24 +376,30 @@ class BattleSniperWorker:
                 else:
                     eta_lbl = f"~{eta_m} хв"
                 reset_note = f" (до 02:00: ~{self.format_dmg(clan_potential_dmg)})" if clan_potential_dmg is not None else ""
-                salvo_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(horizon_total)}</code> {badge}{reset_note}".strip()
+                summary_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(horizon_total)}</code> {badge}{reset_note}".strip()
                 if round_salvo_breakdown is not None:
-                    salvo_line += (
-                        f"\n   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>"
-                        f"\n   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>"
+                    salvo_line = (
+                        f"   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>\n"
+                        f"   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
+                        f"{summary_line}"
                     )
+                else:
+                    salvo_line = summary_line
             else:
                 salvo_val = horizon_total if (is_full_battle and horizon_total is not None) else clan_potential_dmg
-                salvo_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(salvo_val)}</code> {badge}".strip()
+                summary_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(salvo_val)}</code> {badge}".strip()
                 if is_full_battle and round_salvo_breakdown is not None:
-                    salvo_line += (
-                        f"\n   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>"
-                        f"\n   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>"
+                    salvo_line = (
+                        f"   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>\n"
+                        f"   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>\n"
+                        f"{summary_line}"
                     )
+                else:
+                    salvo_line = summary_line
         else:
             salvo_line = "⚔️ Залп клану: <i>тимчасово недоступно</i>"
 
-        order_prefix = f"{order_color_label} • " if order_color_label else ""
+        order_prefix = f"{order_color_label} • " if order_color_label else "💰 • "
         lines = [
             f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • {scope_label})",
             f"🛡 {side_label} ({country}) • ⏱ {time_left_str}",

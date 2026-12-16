@@ -631,6 +631,7 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
     assert "Залп клану (до 02:00): <code>~13 000 000</code> ✅" in full_msg
     assert "Вже під табл (WAR): <code>~4 000 000</code>" in full_msg
     assert "Якщо вип'ють (WAR): <code>~9 000 000</code>" in full_msg
+    assert full_msg.index("Вже під табл") < full_msg.index("Якщо вип'ють") < full_msg.index("⚔️ Залп клану (до 02:00)")
 
 
 @pytest.mark.anyio
