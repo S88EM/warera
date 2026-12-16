@@ -275,7 +275,8 @@ def format_auctions_text(auctions: List[Dict[str, Any]], user_min_budget: float 
         budget = a['budget']
         min_dmg = a['minimumDamage']
         rate = a['ratePer1k']
-        r_num = a['roundNumber']
+        r_num = a.get('roundNumber')
+        scope_label = "Вся битва" if a.get('isFullBattle') or r_num is None else f"Р#{r_num}"
         bids = a['bidsCount']
 
         time_sec = int(a.get('timeRemainingSec', 0))
@@ -289,7 +290,7 @@ def format_auctions_text(auctions: List[Dict[str, Any]], user_min_budget: float 
         min_dmg_short = _short_dmg(int(min_dmg)) if min_dmg > 0 else "0"
 
         msg += (
-            f"<b>{idx}. {reg}</b> (Р#{r_num} • {side_icon} {side_label} {country})\n"
+            f"<b>{idx}. {reg}</b> ({scope_label} • {side_icon} {side_label} {country})\n"
             f"   💰 {budget:g} 🪙 ({rate}/1k) • ⚔️ {min_dmg_short} • ⏱ {time_str} ({bids} ст.) → <a href=\"{a['wareraUrl']}\">У гру ↗</a>\n\n"
         )
 

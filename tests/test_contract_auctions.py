@@ -539,12 +539,19 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
                 "pill_regen_fish_dmg": 3_000_000,
                 "pill_remaining_hours": 6.0,
             },
-            # READY -> 1.5M start + 7.5M regen over 7.5h -> in 2h: 1.5M + 7.5M * (2/7.5) = 3.5M
+            # READY WAR -> 1.5M start + 7.5M regen over 7.5h -> in 2h: 1.5M + 7.5M * (2/7.5) = 3.5M
             {
-                "build_type": "HYBRID",
+                "build_type": "WAR",
                 "pill_status": "READY",
                 "pill_instant_fish_dmg": 1_500_000,
                 "pill_regen_fish_dmg": 7_500_000,
+            },
+            # HYBRID -> excluded (unreliable)
+            {
+                "build_type": "HYBRID",
+                "pill_status": "READY",
+                "pill_instant_fish_dmg": 5_000_000,
+                "pill_regen_fish_dmg": 5_000_000,
             },
             # COOLDOWN ending in 3h (after 2h round) -> 0
             {
@@ -563,6 +570,9 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
             },
         ],
     }
+
+    horizon_bd = BattleSniperWorker.compute_salvo_breakdown_for_horizon(clan_report, 120, now_utc=now)
+    assert horizon_bd == {"active": 2_000_000, "if_drink": 3_500_000, "total": 5_500_000}
 
     horizon_salvo = BattleSniperWorker.compute_salvo_for_horizon(clan_report, 120, now_utc=now)
     assert horizon_salvo == 5_500_000
@@ -584,11 +594,43 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
         },
         clan_potential_dmg=36_919_962,
         round_salvo_dmg=horizon_salvo,
+        round_salvo_breakdown=horizon_bd,
     )
     assert "Залп за ~2 год:" in msg
     assert "~5 500 000" in msg
+    assert "Вже під табл (WAR): <code>~2 000 000</code>" in msg
+    assert "Якщо вип'ють (WAR): <code>~3 500 000</code>" in msg
     assert "✅" in msg
     assert "до 02:00: ~36 919 962" in msg
+
+    # Full-battle contract (no round / roundNumber) -> shows "Вся битва" and full WAR salvo until 02:00
+    full_bd = BattleSniperWorker.compute_salvo_breakdown_for_horizon(clan_report, None, now_utc=now, full_battle=True)
+    assert full_bd == {"active": 4_000_000, "if_drink": 9_000_000, "total": 13_000_000}
+    full_msg = worker.build_auction_alert_message(
+        {
+            "region": "Djibouti",
+            "type": "resistance",
+            "side": "defender",
+            "flag": "🏳️",
+            "country": "Yemen",
+            "budget": 3300,
+            "minimumDamage": 10_000_000,
+            "ratePer1k": 0.11,
+            "roundId": None,
+            "roundNumber": None,
+            "isFullBattle": True,
+            "timeRemainingSec": 297,
+            "roundEtaMinutes": None,
+        },
+        clan_potential_dmg=73_264_562,
+        round_salvo_dmg=full_bd["total"],
+        round_salvo_breakdown=full_bd,
+    )
+    assert "Вся битва)" in full_msg
+    assert "Р#1" not in full_msg
+    assert "Залп клану (до 02:00): <code>~13 000 000</code> ✅" in full_msg
+    assert "Вже під табл (WAR): <code>~4 000 000</code>" in full_msg
+    assert "Якщо вип'ють (WAR): <code>~9 000 000</code>" in full_msg
 
 
 @pytest.mark.anyio

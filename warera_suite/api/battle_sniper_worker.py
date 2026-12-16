@@ -142,39 +142,51 @@ class BattleSniperWorker:
         return None
 
     @staticmethod
-    def compute_salvo_for_horizon(
+    def compute_salvo_breakdown_for_horizon(
         clan_report: Optional[Dict[str, Any]],
         horizon_minutes: Optional[float],
         now_utc: Optional[Any] = None,
-    ) -> Optional[int]:
-        """Estimates clan damage achievable within `horizon_minutes` (until round end)."""
-        if not isinstance(clan_report, dict) or horizon_minutes is None:
+        full_battle: bool = False,
+    ) -> Optional[Dict[str, int]]:
+        """Estimates WAR-only clan damage within `horizon_minutes` (or until 02:00 reset when full_battle=True), split into active-pill vs if-drink."""
+        if not isinstance(clan_report, dict) or (not full_battle and horizon_minutes is None):
             return None
         members = clan_report.get("members")
         if not isinstance(members, list):
             return None
         from datetime import datetime, timedelta, timezone
         now = now_utc or datetime.now(timezone.utc)
-        horizon_h = max(0.0, float(horizon_minutes) / 60.0)
+        horizon_h = max(0.0, float(horizon_minutes) / 60.0) if horizon_minutes is not None else 0.0
         round_end = now + timedelta(hours=horizon_h)
-        total = 0
+        active_total = 0
+        if_drink_total = 0
 
         for m in members:
-            if not isinstance(m, dict) or m.get("build_type") not in ("WAR", "HYBRID"):
+            if not isinstance(m, dict) or m.get("build_type") != "WAR":
                 continue
             status = m.get("pill_status")
             if status == "ACTIVE":
                 instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
                 regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
-                rem_h = float(m.get("pill_remaining_hours", 0) or 0)
-                frac = min(1.0, horizon_h / rem_h) if rem_h > 0 else 0.0
-                total += round(instant + regen * frac)
+                if full_battle:
+                    active_total += round(instant + regen)
+                else:
+                    rem_h = float(m.get("pill_remaining_hours", 0) or 0)
+                    frac = min(1.0, horizon_h / rem_h) if rem_h > 0 else 0.0
+                    active_total += round(instant + regen * frac)
             elif status == "READY":
                 instant = float(m.get("pill_instant_fish_dmg", 0) or 0)
                 regen = float(m.get("pill_regen_fish_dmg", 0) or 0)
-                frac = min(1.0, horizon_h / 7.5)
-                total += round(instant + regen * frac)
+                frac = 1.0 if full_battle else min(1.0, horizon_h / 7.5)
+                if_drink_total += round(instant + regen * frac)
             elif status == "COOLDOWN":
+                if full_battle:
+                    if m.get("can_drink_before_reset"):
+                        full_pill = m.get("pill_fish_dmg")
+                        if full_pill is None:
+                            full_pill = float(m.get("start_salvo_dmg", 0) or 0) + float(m.get("regen_salvo_dmg", 0) or 0)
+                        if_drink_total += round(float(full_pill or 0))
+                    continue
                 debuff_end_at = m.get("debuff_end_at")
                 if not debuff_end_at:
                     continue
@@ -187,11 +199,27 @@ class BattleSniperWorker:
                         avail_h = max(0.0, horizon_h - wait_h)
                         start_dmg = float(m.get("start_salvo_dmg", 0) or 0)
                         regen_dmg = float(m.get("regen_salvo_dmg", 0) or 0)
-                        total += round(start_dmg + regen_dmg * min(1.0, avail_h / 7.5))
+                        if_drink_total += round(start_dmg + regen_dmg * min(1.0, avail_h / 7.5))
                 except Exception:
                     continue
 
-        return total
+        return {
+            "active": active_total,
+            "if_drink": if_drink_total,
+            "total": active_total + if_drink_total,
+        }
+
+    @staticmethod
+    def compute_salvo_for_horizon(
+        clan_report: Optional[Dict[str, Any]],
+        horizon_minutes: Optional[float],
+        now_utc: Optional[Any] = None,
+    ) -> Optional[int]:
+        """Estimates WAR-only clan damage achievable within `horizon_minutes` (until round end)."""
+        bd = BattleSniperWorker.compute_salvo_breakdown_for_horizon(
+            clan_report, horizon_minutes, now_utc=now_utc
+        )
+        return bd["total"] if bd is not None else None
 
     async def _check_pill_regen_overflow(self):
         """Hourly check at XX:55 for HP and Hunger regen overflow under active pill (no debuff)."""
@@ -305,6 +333,7 @@ class BattleSniperWorker:
         clan_potential_dmg: Optional[int] = None,
         order_color_label: Optional[str] = None,
         round_salvo_dmg: Optional[int] = None,
+        round_salvo_breakdown: Optional[Dict[str, int]] = None,
     ) -> str:
         reg = auction.get("region", "Невідомий регіон")
         btype = "Війна" if auction.get("type") == "war" else "Повстання"
@@ -313,13 +342,22 @@ class BattleSniperWorker:
         budget = auction.get("budget", 0)
         min_dmg = int(auction.get("minimumDamage", 0) or 0)
         rate = auction.get("ratePer1k", 0.0)
-        r_num = auction.get("roundNumber", 1)
+        r_num = auction.get("roundNumber")
+        is_full_battle = bool(auction.get("isFullBattle")) or (
+            auction.get("roundId") is None and r_num is None
+        )
+        scope_label = "Вся битва" if is_full_battle else f"Р#{r_num or 1}"
         mins_left = max(0, int(auction.get("timeRemainingSec", 0) // 60))
         secs_left = max(0, int(auction.get("timeRemainingSec", 0) % 60))
         time_left_str = f"~{mins_left} хв {secs_left} с" if mins_left > 0 else f"{secs_left} с"
 
         round_eta_mins = auction.get("roundEtaMinutes")
-        effective_salvo = round_salvo_dmg if round_salvo_dmg is not None else clan_potential_dmg
+        horizon_total = (
+            round_salvo_breakdown["total"]
+            if round_salvo_breakdown is not None
+            else round_salvo_dmg
+        )
+        effective_salvo = horizon_total if horizon_total is not None else clan_potential_dmg
 
         if effective_salvo is not None:
             if min_dmg > 0 and effective_salvo >= min_dmg:
@@ -330,7 +368,7 @@ class BattleSniperWorker:
             else:
                 badge = ""
 
-            if round_salvo_dmg is not None and round_eta_mins is not None:
+            if not is_full_battle and horizon_total is not None and round_eta_mins is not None:
                 eta_m = max(0, int(round(float(round_eta_mins))))
                 if eta_m >= 60:
                     h, m_rem = divmod(eta_m, 60)
@@ -338,15 +376,26 @@ class BattleSniperWorker:
                 else:
                     eta_lbl = f"~{eta_m} хв"
                 reset_note = f" (до 02:00: ~{self.format_dmg(clan_potential_dmg)})" if clan_potential_dmg is not None else ""
-                salvo_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(round_salvo_dmg)}</code> {badge}{reset_note}".strip()
+                salvo_line = f"⚔️ Залп за {eta_lbl}: <code>~{self.format_dmg(horizon_total)}</code> {badge}{reset_note}".strip()
+                if round_salvo_breakdown is not None:
+                    salvo_line += (
+                        f"\n   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>"
+                        f"\n   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>"
+                    )
             else:
-                salvo_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(clan_potential_dmg)}</code> {badge}".strip()
+                salvo_val = horizon_total if (is_full_battle and horizon_total is not None) else clan_potential_dmg
+                salvo_line = f"⚔️ Залп клану (до 02:00): <code>~{self.format_dmg(salvo_val)}</code> {badge}".strip()
+                if is_full_battle and round_salvo_breakdown is not None:
+                    salvo_line += (
+                        f"\n   ├ 💊 Вже під табл (WAR): <code>~{self.format_dmg(round_salvo_breakdown['active'])}</code>"
+                        f"\n   └ ➕ Якщо вип'ють (WAR): <code>~{self.format_dmg(round_salvo_breakdown['if_drink'])}</code>"
+                    )
         else:
             salvo_line = "⚔️ Залп клану: <i>тимчасово недоступно</i>"
 
         order_prefix = f"{order_color_label} • " if order_color_label else ""
         lines = [
-            f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • Р#{r_num})",
+            f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • {scope_label})",
             f"🛡 {side_label} ({country}) • ⏱ {time_left_str}",
             f"💰 {budget:,.0f} 🪙 ({rate} 🪙/1k) • 🎯 Вимога: <code>{self.format_dmg(min_dmg)}</code> шкоди".replace(",", " "),
             salvo_line,
@@ -759,12 +808,20 @@ class BattleSniperWorker:
                         continue
 
                     if cached_auction_msg is None:
-                        round_salvo = self.compute_salvo_for_horizon(clan_report, a.get("roundEtaMinutes"))
+                        is_full = bool(a.get("isFullBattle")) or (
+                            a.get("roundId") is None and a.get("roundNumber") is None
+                        )
+                        round_salvo_bd = self.compute_salvo_breakdown_for_horizon(
+                            clan_report,
+                            a.get("roundEtaMinutes"),
+                            full_battle=is_full,
+                        )
                         cached_auction_msg = self.build_auction_alert_message(
                             a,
                             clan_potential_dmg=clan_potential_dmg,
                             order_color_label=order_color_label,
-                            round_salvo_dmg=round_salvo,
+                            round_salvo_dmg=round_salvo_bd["total"] if round_salvo_bd is not None else None,
+                            round_salvo_breakdown=round_salvo_bd,
                         )
 
                     auction_markup = {

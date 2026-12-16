@@ -786,11 +786,16 @@ class WarEraBattleAnalyzer:
                 min_damage = int(a.get('minimumDamage', 0) or 0)
                 rate = float(a.get('currentPerK') or a.get('initialPerK') or 0.0)
 
+                round_id = a.get('round')
+                raw_round_num = a.get('roundNumber')
+                is_full_battle = not bool(round_id) and raw_round_num is None
+
                 auctions.append({
                     'auctionId': a.get('_id'),
                     'battleId': b_id,
-                    'roundId': a.get('round'),
-                    'roundNumber': a.get('roundNumber', 1),
+                    'roundId': round_id,
+                    'roundNumber': raw_round_num if raw_round_num is not None else (None if is_full_battle else 1),
+                    'isFullBattle': is_full_battle,
                     'type': b_info.get('type', 'war'),
                     'region': reg.get('name', 'Unknown'),
                     'side': side,
@@ -804,7 +809,7 @@ class WarEraBattleAnalyzer:
                     'expiresAt': expires_at_str,
                     'createdAt': created_at_str,
                     'bidsCount': len(a.get('bids', [])),
-                    'roundEtaMinutes': (b_info.get('timing') or {}).get('minutesLeft'),
+                    'roundEtaMinutes': None if is_full_battle else (b_info.get('timing') or {}).get('minutesLeft'),
                     'wareraUrl': b_info.get('wareraUrl', f"https://app.warera.io/battle/{b_id}"),
                 })
 
