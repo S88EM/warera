@@ -990,6 +990,13 @@ class WarEraBattleAnalyzer:
             ac = payload.get("active_contract")
             if not isinstance(ac, dict):
                 return True, None
+            min_dmg = ac.get("minimumDamage")
+            dmg = ac.get("damages")
+            if (
+                isinstance(min_dmg, (int, float)) and not isinstance(min_dmg, bool) and min_dmg > 0
+                and isinstance(dmg, (int, float)) and not isinstance(dmg, bool) and dmg >= min_dmg
+            ):
+                return True, None
             c_id = ac.get("contractId") or ac.get("_id")
             b_id = ac.get("battleId") or ac.get("battle")
             if not c_id and not b_id:
@@ -1032,7 +1039,21 @@ class WarEraBattleAnalyzer:
             if not isinstance(contract, dict):
                 return None
             status = str(contract.get("status") or "").strip().lower()
-            if contract.get("isCompleted") or contract.get("endedAt") or status in ("completed", "ended", "cancelled", "expired"):
+            if (
+                contract.get("isCompleted")
+                or contract.get("endedAt")
+                or contract.get("completedAt")
+                or contract.get("settledAt")
+                or contract.get("closedAt")
+                or status in ("completed", "ended", "cancelled", "expired", "fulfilled", "settled", "closed", "done")
+            ):
+                return None
+            min_dmg = contract.get("minimumDamage")
+            dmg = contract.get("damages")
+            if (
+                isinstance(min_dmg, (int, float)) and not isinstance(min_dmg, bool) and min_dmg > 0
+                and isinstance(dmg, (int, float)) and not isinstance(dmg, bool) and dmg >= min_dmg
+            ):
                 return None
             c_id = contract.get("_id") or contract.get("contractId") or contract.get("id")
             b_id = contract.get("battle") or contract.get("battleId")

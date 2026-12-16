@@ -39,6 +39,7 @@ class BattleSniperWorker:
         self.contract_scheduler_state: str = "OFF"
         self.priority_orders: List[Dict[str, Any]] = []
         self._country_orders: Optional[List[Dict[str, Any]]] = None
+        self._saw_shared_active_contract: bool = False
         self._last_pill_check_hour: Optional[str] = None
         self.cycle_count = 0
         self.total_alerts_sent = 0
@@ -874,6 +875,27 @@ class BattleSniperWorker:
         except Exception as e:
             logger.error(f"Error checking contract auctions in worker cycle: {e}")
 
+    def _read_shared_contract_state(self) -> tuple[bool, Optional[Dict[str, Any]]]:
+        """Safely reads the shared active contract file written by warera_contract_watcher."""
+        read_shared = getattr(self.analyzer, "_read_shared_active_contract", None)
+        if not callable(read_shared):
+            return False, None
+        try:
+            import os as _os
+            import config as _cfg
+            target_mu = (
+                _os.getenv("WARERA_MU_ID")
+                or getattr(_cfg, "MY_CLAN_ID", None)
+                or getattr(_cfg, "DEFAULT_MU_ID", None)
+                or ""
+            )
+            res = read_shared(str(target_mu))
+            if isinstance(res, tuple) and len(res) == 2:
+                return bool(res[0]), res[1]
+        except Exception:
+            pass
+        return False, None
+
     async def run_scheduler_tick(self):
         """10s base tick: manages OFF (50s regular) vs TURBO_10S (10s auction, 90s regular)."""
         self.tick_count += 1
@@ -881,6 +903,15 @@ class BattleSniperWorker:
         should_run_regular = (self.tick_count - 1) % regular_period == 0
 
         if should_run_regular:
+            is_fresh_shared, shared_c = self._read_shared_contract_state()
+            if is_fresh_shared and shared_c:
+                self._saw_shared_active_contract = True
+            elif is_fresh_shared and shared_c is None and self._saw_shared_active_contract:
+                self._saw_shared_active_contract = False
+                if self.subscribers_db.is_contract_paused():
+                    logger.info("Shared watcher reports contract closed -> auto-resuming contract auctions.")
+                    self.subscribers_db.set_contract_paused(False)
+
             orders_fetched = False
             if self.subscribers_db.is_contract_paused():
                 self.contract_scheduler_state = "OFF"
@@ -915,20 +946,13 @@ class BattleSniperWorker:
 
         if self.contract_scheduler_state == "TURBO_10S":
             # Fast-path local file check (0 API calls): stop TURBO_10S immediately if watcher reports active contract
-            read_shared = getattr(self.analyzer, "_read_shared_active_contract", None)
-            if callable(read_shared):
-                try:
-                    import os as _os
-                    from config import MY_CLAN_ID as _MY_CLAN_ID, DEFAULT_MU_ID as _DEF_MU_ID
-                    target_mu = _os.getenv("WARERA_MU_ID") or _MY_CLAN_ID or _DEF_MU_ID or ""
-                    is_fresh, shared_c = read_shared(str(target_mu))
-                    if is_fresh and shared_c:
-                        self.contract_scheduler_state = "OFF"
-                        self.priority_orders = []
-                        await self._broadcast_contract_won(shared_c)
-                        return
-                except Exception:
-                    pass
+            is_fresh, shared_c = self._read_shared_contract_state()
+            if is_fresh and shared_c:
+                self._saw_shared_active_contract = True
+                self.contract_scheduler_state = "OFF"
+                self.priority_orders = []
+                await self._broadcast_contract_won(shared_c)
+                return
             await self._process_contract_auctions()
 
     async def start(self):

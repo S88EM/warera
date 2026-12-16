@@ -883,3 +883,45 @@ async def test_bounty_alerts_work_when_contract_paused_and_respect_ignore_and_to
 
     assert send_alert.await_count == 0
 
+
+@pytest.mark.anyio
+async def test_closed_contract_by_damage_or_watcher_auto_resumes_paused_auctions(tmp_path):
+    """Contracts with damages >= minimumDamage are treated as closed, and watcher closing auto-resumes paused auctions."""
+    import sys
+    from pathlib import Path
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import parse_active_contract
+
+    # Closed by damages >= minimumDamage even if status still says active
+    assert parse_active_contract({
+        "items": [{"_id": "c1", "battle": "b1", "status": "active", "minimumDamage": 5_000_000, "damages": 5_000_000}]
+    }) is None
+    # Closed by settled status
+    assert parse_active_contract({
+        "items": [{"_id": "c2", "battle": "b1", "status": "settled", "minimumDamage": 5_000_000, "damages": 1_000_000}]
+    }) is None
+
+    worker, db, analyzer, _ = _make_worker(tmp_path)
+    analyzer.get_priority_country_orders.return_value = [
+        {"orderId": "o1", "battleId": "b_next", "side": "defender", "color": "priority", "colorLabel": "🔴/🟡 Наказ"}
+    ]
+    # Step 1: watcher sees active contract, and officer also clicked pause
+    analyzer._read_shared_active_contract = MagicMock(return_value=(True, {"contractId": "c1", "battleId": "b1", "side": "defender"}))
+    db.set_contract_paused(True, battle_id="b1")
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+    assert worker._saw_shared_active_contract is True
+    assert worker.contract_scheduler_state == "OFF"
+
+    # Step 2: contract closes (watcher reports None) while b1 is still ongoing -> auto-resumes TURBO_10S!
+    analyzer._read_shared_active_contract = MagicMock(return_value=(True, None))
+    worker.tick_count = 5
+    with patch.object(worker, "_check_pill_regen_overflow", new=AsyncMock()):
+        await worker.run_scheduler_tick()
+    assert db.is_contract_paused() is False
+    assert worker.contract_scheduler_state == "TURBO_10S"
+
+

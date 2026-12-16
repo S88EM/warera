@@ -43,6 +43,27 @@ def _build_headers() -> Dict[str, str]:
     return headers
 
 
+def _is_contract_closed(item: Dict[str, Any]) -> bool:
+    status = str(item.get("status") or "").strip().lower()
+    if (
+        item.get("isCompleted")
+        or item.get("endedAt")
+        or item.get("completedAt")
+        or item.get("settledAt")
+        or item.get("closedAt")
+        or status in ("completed", "ended", "cancelled", "expired", "fulfilled", "settled", "closed", "done")
+    ):
+        return True
+    min_dmg = item.get("minimumDamage")
+    dmg = item.get("damages")
+    if (
+        isinstance(min_dmg, (int, float)) and not isinstance(min_dmg, bool) and min_dmg > 0
+        and isinstance(dmg, (int, float)) and not isinstance(dmg, bool) and dmg >= min_dmg
+    ):
+        return True
+    return False
+
+
 def parse_active_contract(raw_json: Any) -> Optional[Dict[str, Any]]:
     """Extracts the first active unclosed contract from a tRPC mercenaryContract.getContracts response."""
     data = raw_json
@@ -55,8 +76,7 @@ def parse_active_contract(raw_json: Any) -> Optional[Dict[str, Any]]:
     for item in items:
         if not isinstance(item, dict):
             continue
-        status = str(item.get("status") or "").strip().lower()
-        if item.get("isCompleted") or item.get("endedAt") or status in ("completed", "ended", "cancelled", "expired"):
+        if _is_contract_closed(item):
             continue
         c_id = item.get("_id") or item.get("contractId") or item.get("id")
         b_id = item.get("battle") or item.get("battleId")
