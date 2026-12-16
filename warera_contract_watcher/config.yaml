@@ -1,0 +1,30 @@
+name: "WarEra Contract Watcher"
+slug: "warera_contract_watcher"
+version: "1.0.0"
+description: "Окремий легкий спостерігач активних найманських контрактів клану WarEra (пише стан у /share для WarEra Suite)"
+url: "https://warera.io"
+arch:
+  - aarch64
+  - amd64
+  - armv7
+  - armhf
+  - i386
+startup: services
+boot: auto
+init: false
+map:
+  - share:rw
+options:
+  mu_id: "69af3162a583a3b5f9941e71"
+  poll_interval_sec: 45
+  warera_cookie: ""
+  warera_x_vid: ""
+  warera_x_gr: ""
+  api_url: "https://api3.warera.io/trpc/mercenaryContract.getContracts"
+schema:
+  mu_id: str
+  poll_interval_sec: int(15,300)
+  warera_cookie: password?
+  warera_x_vid: str?
+  warera_x_gr: str?
+  api_url: str?

@@ -958,11 +958,55 @@ class WarEraBattleAnalyzer:
             logger.debug(f"Error fetching priority country orders: {e}")
             return []
 
+    def _read_shared_active_contract(self, target_mu_id: str) -> tuple[bool, Optional[Dict[str, Any]]]:
+        """Reads fresh active contract state written by warera_contract_watcher into /share.
+        Returns (is_fresh, contract_or_none).
+        """
+        import json as _json
+        import os as _os
+        from pathlib import Path as _Path
+        shared_path = _Path(_os.getenv("WARERA_ACTIVE_CONTRACT_FILE", "/share/warera_active_contract.json"))
+        if not shared_path.exists():
+            return False, None
+        try:
+            payload = _json.loads(shared_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return False, None
+            file_mu = str(payload.get("muId") or "").strip()
+            if file_mu and file_mu != str(target_mu_id):
+                return False, None
+            updated_raw = payload.get("updated_at")
+            if not updated_raw:
+                return False, None
+            upd_dt = datetime.fromisoformat(str(updated_raw).replace("Z", "+00:00"))
+            age_sec = (datetime.now(timezone.utc) - upd_dt).total_seconds()
+            if age_sec > 300:
+                return False, None
+            ac = payload.get("active_contract")
+            if not isinstance(ac, dict):
+                return True, None
+            c_id = ac.get("contractId") or ac.get("_id")
+            b_id = ac.get("battleId") or ac.get("battle")
+            if not c_id and not b_id:
+                return True, None
+            return True, {
+                "contractId": str(c_id or b_id),
+                "battleId": str(b_id or ""),
+                "side": str(ac.get("side") or ac.get("forCountrySide") or "all").lower(),
+                "battleName": ac.get("battleName") or ac.get("regionName") or "Битва за контрактом",
+            }
+        except Exception as e:
+            logger.debug(f"Error reading shared active contract file: {e}")
+            return False, None
+
     async def has_active_clan_contract(self, mu_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """Returns the clan/MU's active unclosed mercenary contract dict if one exists, else None."""
         target_mu_id = mu_id or getattr(config, "MY_CLAN_ID", None) or getattr(config, "DEFAULT_MU_ID", None)
         if not target_mu_id:
             return None
+        is_fresh, shared_contract = self._read_shared_active_contract(str(target_mu_id))
+        if is_fresh:
+            return shared_contract
         try:
             contract = None
             data = await self._call_trpc("mercenaryContract.getActiveContract", {"muId": target_mu_id})

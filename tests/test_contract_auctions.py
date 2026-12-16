@@ -587,3 +587,66 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
     assert "~5 500 000" in msg
     assert "✅" in msg
     assert "до 02:00: ~36 919 962" in msg
+
+
+@pytest.mark.anyio
+async def test_shared_active_contract_file_integration(tmp_path, monkeypatch):
+    """Tests warera_contract_watcher parsing/writing and WarEraBattleAnalyzer._read_shared_active_contract."""
+    import json
+    import sys
+    from pathlib import Path
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import parse_active_contract, write_shared_state
+
+    sample_trpc = {
+        "result": {
+            "data": {
+                "items": [
+                    {
+                        "_id": "6b218ec94d3bba02b3b100e5",
+                        "battle": "6b2122c135b4bd7c284bff4d",
+                        "forCountrySide": "defender",
+                        "status": "active",
+                        "minimumDamage": 3000000,
+                        "damages": 2570000,
+                    }
+                ]
+            }
+        }
+    }
+    parsed = parse_active_contract(sample_trpc)
+    assert parsed is not None
+    assert parsed["contractId"] == "6b218ec94d3bba02b3b100e5"
+    assert parsed["battleId"] == "6b2122c135b4bd7c284bff4d"
+    assert parsed["side"] == "defender"
+
+    shared_file = tmp_path / "warera_active_contract.json"
+    write_shared_state(shared_file, "69af3162a583a3b5f9941e71", parsed)
+    monkeypatch.setenv("WARERA_ACTIVE_CONTRACT_FILE", str(shared_file))
+
+    analyzer = WarEraBattleAnalyzer()
+    analyzer._call_trpc = AsyncMock(return_value=None)
+    res = await analyzer.has_active_clan_contract("69af3162a583a3b5f9941e71")
+    assert res is not None
+    assert res["contractId"] == "6b218ec94d3bba02b3b100e5"
+    assert res["side"] == "defender"
+    analyzer._call_trpc.assert_not_called()
+
+    # Fresh null contract state -> returns None without hitting API
+    write_shared_state(shared_file, "69af3162a583a3b5f9941e71", None)
+    res_none = await analyzer.has_active_clan_contract("69af3162a583a3b5f9941e71")
+    assert res_none is None
+    analyzer._call_trpc.assert_not_called()
+
+    # Stale file (>300s) -> falls back to API
+    stale = json.loads(shared_file.read_text(encoding="utf-8"))
+    stale["updated_at"] = (datetime.now(timezone.utc) - timedelta(seconds=600)).isoformat().replace("+00:00", "Z")
+    shared_file.write_text(json.dumps(stale), encoding="utf-8")
+    analyzer.client = MagicMock()
+    analyzer.client.get_military_unit = AsyncMock(return_value=None)
+    res_stale = await analyzer.has_active_clan_contract("69af3162a583a3b5f9941e71")
+    assert res_stale is None
+    analyzer._call_trpc.assert_awaited()

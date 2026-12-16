@@ -15,6 +15,8 @@ init: false
 host_network: true
 ingress: true
 ingress_port: 8080
+map:
+  - share:rw
 panel_icon: "mdi:sword-cross"
 panel_title: "WarEra"
 options:
