@@ -752,6 +752,21 @@ class BattleSniperWorker:
             await self.check_battles_cycle()
 
         if self.contract_scheduler_state == "TURBO_10S":
+            # Fast-path local file check (0 API calls): stop TURBO_10S immediately if watcher reports active contract
+            read_shared = getattr(self.analyzer, "_read_shared_active_contract", None)
+            if callable(read_shared):
+                try:
+                    import os as _os
+                    from config import MY_CLAN_ID as _MY_CLAN_ID, DEFAULT_MU_ID as _DEF_MU_ID
+                    target_mu = _os.getenv("WARERA_MU_ID") or _MY_CLAN_ID or _DEF_MU_ID or ""
+                    is_fresh, shared_c = read_shared(str(target_mu))
+                    if is_fresh and shared_c:
+                        self.contract_scheduler_state = "OFF"
+                        self.priority_orders = []
+                        await self._broadcast_contract_won(shared_c)
+                        return
+                except Exception:
+                    pass
             await self._process_contract_auctions()
 
     async def start(self):
