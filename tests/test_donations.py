@@ -1,0 +1,282 @@
+"""
+Deterministic offline unit tests for Clan Member Country Donation Monitoring & Scheduled Reports.
+No external network requests are performed.
+"""
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock, patch
+import pytest
+
+from donation_adapter import DonationRecord, parse_country_donation
+from donation_db import DonationDB
+from donation_formatter import (
+    format_daily_report,
+    format_gold_amount,
+    format_weekly_report,
+    split_telegram_message,
+)
+from donation_service import DonationMonitorService, get_local_day_bounds, get_local_week_bounds
+
+
+def _make_record(
+    tx_id: str,
+    user_id: str,
+    username: str,
+    amount: str,
+    donated_at_utc: datetime,
+    country_id: str = "c_ua",
+    mu_id: str = "mu_1",
+) -> DonationRecord:
+    return DonationRecord(
+        transaction_id=tx_id,
+        user_id=user_id,
+        username_snapshot=username,
+        mu_id=mu_id,
+        country_id=country_id,
+        amount=Decimal(amount),
+        currency="gold",
+        tx_type="countryDonation",
+        donated_at_utc=donated_at_utc,
+        raw_json="{}",
+    )
+
+
+def test_deduplication_by_transaction_id(tmp_path):
+    """Re-ingesting identical transaction_id records produces no duplicates or inflated sums."""
+    db = DonationDB(db_path=tmp_path / "donations.db")
+    rec = _make_record("tx_1", "u1", "Luc1fer", "50", datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc))
+
+    assert db.insert_donations([rec]) == 1
+    assert db.insert_donations([rec]) == 0
+    assert db.has_transaction("tx_1") is True
+
+    start_utc, end_utc = get_local_day_bounds(date(2026, 12, 21), "Europe/Kyiv")
+    rows = db.aggregate_donations("c_ua", start_utc, end_utc)
+    assert len(rows) == 1
+    assert rows[0]["total"] == Decimal("50")
+
+
+def test_filtering_includes_only_mu_members_donating_to_target_country():
+    """Excludes non-members, other countries, MU donations, transfers, market, and non-gold items."""
+    members = {"u1", "u2"}
+    base_ts = "2026-12-21T15:00:00Z"
+
+    # Valid country donation from MU member
+    ok = parse_country_donation(
+        {"_id": "t_ok", "type": "countryDonation", "user": "u1", "country": "c_ua", "amount": 25.5, "currency": "gold", "createdAt": base_ts},
+        target_country_id="c_ua",
+        mu_member_ids=members,
+        mu_id="mu_1",
+    )
+    assert ok is not None
+    assert ok.amount == Decimal("25.5")
+
+    # Non-member
+    assert parse_country_donation(
+        {"_id": "t_non_mem", "type": "countryDonation", "user": "u999", "country": "c_ua", "amount": 50, "currency": "gold", "createdAt": base_ts},
+        "c_ua", members, "mu_1",
+    ) is None
+
+    # Wrong country
+    assert parse_country_donation(
+        {"_id": "t_other_c", "type": "countryDonation", "user": "u1", "country": "c_pl", "amount": 50, "currency": "gold", "createdAt": base_ts},
+        "c_ua", members, "mu_1",
+    ) is None
+
+    # MU donation / P2P transfer / market / contract
+    for bad_type in ("muDonation", "transfer", "market", "mercenaryContract"):
+        assert parse_country_donation(
+            {"_id": f"t_{bad_type}", "type": bad_type, "user": "u1", "country": "c_ua", "amount": 50, "currency": "gold", "createdAt": base_ts},
+            "c_ua", members, "mu_1",
+        ) is None
+
+    # Non-gold currency
+    assert parse_country_donation(
+        {"_id": "t_cash", "type": "countryDonation", "user": "u1", "country": "c_ua", "amount": 50, "currency": "cash", "createdAt": base_ts},
+        "c_ua", members, "mu_1",
+    ) is None
+
+
+def test_member_rename_and_left_mu_attribution(tmp_path):
+    """User rename updates display name under single user_id sum; left member still appears in period report."""
+    db = DonationDB(db_path=tmp_path / "donations.db")
+    db.insert_donations([
+        _make_record("tx_1", "u1", "OldName", "30", datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)),
+        _make_record("tx_2", "u1", "OldName", "20", datetime(2026, 12, 21, 11, 0, tzinfo=timezone.utc)),
+        _make_record("tx_3", "u_left", "Leaver", "15", datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)),
+    ])
+    # Roster refresh renames u1 -> NewName and no longer contains u_left
+    db.update_username_snapshots({"u1": "NewName"})
+
+    start_utc, end_utc = get_local_day_bounds(date(2026, 12, 21), "Europe/Kyiv")
+    rows = db.aggregate_donations("c_ua", start_utc, end_utc)
+    assert [(r["user_id"], r["username"], r["total"]) for r in rows] == [
+        ("u1", "NewName", Decimal("50")),
+        ("u_left", "Leaver", Decimal("15")),
+    ]
+
+
+def test_timezone_boundaries_kyiv_day_and_iso_week(tmp_path):
+    """23:58:59 and 00:00:01 in Europe/Kyiv (UTC+2 in Dec) map to the correct local day and Mon–Sun week."""
+    db = DonationDB(db_path=tmp_path / "donations.db")
+    # 2026-12-20 is Sunday; 23:58:59 Kyiv = 21:58:59 UTC
+    # 2026-12-21 is Monday; 00:00:01 Kyiv = 22:00:01 UTC on Dec 20
+    db.insert_donations([
+        _make_record("tx_sun", "u1", "SunDonor", "10", datetime(2026, 12, 20, 21, 58, 59, tzinfo=timezone.utc)),
+        _make_record("tx_mon", "u2", "MonDonor", "25", datetime(2026, 12, 20, 22, 0, 1, tzinfo=timezone.utc)),
+    ])
+
+    sun_start, sun_end = get_local_day_bounds(date(2026, 12, 20), "Europe/Kyiv")
+    mon_start, mon_end = get_local_day_bounds(date(2026, 12, 21), "Europe/Kyiv")
+    assert [r["username"] for r in db.aggregate_donations("c_ua", sun_start, sun_end)] == ["SunDonor"]
+    assert [r["username"] for r in db.aggregate_donations("c_ua", mon_start, mon_end)] == ["MonDonor"]
+
+    w_start, w_end, w_start_utc, w_end_utc = get_local_week_bounds(date(2026, 12, 27), "Europe/Kyiv")
+    assert w_start == date(2026, 12, 21)
+    assert w_end == date(2026, 12, 27)
+    assert [r["username"] for r in db.aggregate_donations("c_ua", w_start_utc, w_end_utc)] == ["MonDonor"]
+
+
+def test_formatting_daily_weekly_sorting_and_empty_states():
+    """Verifies exact DD.MM.YY formatting, Decimal gold formatting, sorting/tie-breaks, and empty states."""
+    assert format_gold_amount(Decimal("50.0")) == "50g"
+    assert format_gold_amount(Decimal("12.500")) == "12.5g"
+
+    daily = format_daily_report(
+        date(2026, 12, 21),
+        [
+            {"username": "M1ph", "total": Decimal("20.0")},
+            {"username": "alpha", "total": Decimal("50.0")},
+            {"username": "Luc1fer", "total": Decimal("50")},
+        ],
+    )
+    assert daily == "21.12.26\nalpha - 50g\nLuc1fer - 50g\nM1ph - 20g"
+    assert format_daily_report(date(2026, 12, 21), []) == "21.12.26\nДонатів у країну за день не зафіксовано."
+
+    weekly = format_weekly_report(
+        date(2026, 12, 21),
+        date(2026, 12, 27),
+        [
+            {"username": "Luc1fer", "total": Decimal("350")},
+            {"username": "M1ph", "total": Decimal("140")},
+        ],
+    )
+    assert weekly == "Тижневий звіт (21.12.26 - 27.12.26)\nLuc1fer - 350g\nM1ph - 140g\n\nВсього: 490g"
+    assert format_weekly_report(date(2026, 12, 21), date(2026, 12, 27), []) == (
+        "Тижневий звіт (21.12.26 - 27.12.26)\nДонатів у країну за тиждень не зафіксовано."
+    )
+
+
+def test_telegram_message_splitting():
+    """Oversized reports split cleanly on newline boundaries under 4096 chars."""
+    lines = ["21.12.26"] + [f"Player_{i:04d} - {i}g" for i in range(400)]
+    full = "\n".join(lines)
+    assert len(full) > 4096
+    chunks = split_telegram_message(full, max_len=4096)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 4096 for c in chunks)
+    assert "\n".join(chunks) == full
+
+
+@pytest.mark.anyio
+async def test_restart_idempotency_and_failed_send_retry(tmp_path):
+    """Already-sent daily/weekly keys are skipped across restarts; failed send allows retry; preview does not mark sent."""
+    db = DonationDB(db_path=tmp_path / "donations.db")
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": ["u1"]})
+    client.get_user_name = AsyncMock(return_value="Luc1fer")
+    client.call_trpc = AsyncMock(return_value={"items": []})
+
+    svc = DonationMonitorService(db=db, client=client)
+    svc.resolve_report_target = MagicMock(return_value=("-100123", 7))
+
+    # Manual preview must NOT mark report keys as sent
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        _ = svc.build_daily_report(date(2026, 12, 27))
+        _ = svc.build_weekly_report(date(2026, 12, 27))
+    assert db.is_report_sent("daily:2026-12-27") is False
+    assert db.is_report_sent("weekly:2026-W52") is False
+
+    # Sunday 2026-12-27 23:59:35 Kyiv = 21:59:35 UTC
+    sun_utc = datetime(2026, 12, 27, 21, 59, 35, tzinfo=timezone.utc)
+
+    # First attempt fails -> report keys MUST NOT be marked sent
+    svc.send_telegram_report = AsyncMock(return_value=False)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        await svc.run_scheduled_tick(now_utc=sun_utc)
+    assert db.is_report_sent("daily:2026-12-27") is False
+    assert db.is_report_sent("weekly:2026-W52") is False
+
+    # Second attempt succeeds -> both daily and weekly sent and marked
+    svc.send_telegram_report = AsyncMock(return_value=True)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        await svc.run_scheduled_tick(now_utc=sun_utc)
+    assert svc.send_telegram_report.await_count == 2
+    assert db.is_report_sent("daily:2026-12-27") is True
+    assert db.is_report_sent("weekly:2026-W52") is True
+
+    # Simulated bot restart with same DB -> no duplicate sends
+    svc2 = DonationMonitorService(db=DonationDB(db_path=tmp_path / "donations.db"), client=client)
+    svc2.resolve_report_target = MagicMock(return_value=("-100123", 7))
+    svc2.send_telegram_report = AsyncMock(return_value=True)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        await svc2.run_scheduled_tick(now_utc=sun_utc)
+    svc2.send_telegram_report.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_pagination_stop_conditions(tmp_path):
+    """Verifies donation.getManyPaginated bootstrap baseline, delta recording, filtering, and max_pages cap."""
+    db = DonationDB(db_path=tmp_path / "donations.db")
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": ["u1", "u2"]})
+    client.get_user_name = AsyncMock(side_effect=lambda uid, fallback="": {"u1": "Luc1fer", "u2": "M1ph"}.get(uid, fallback))
+
+    # 1. Bootstrap sync: u1 already has 1000g historical -> baseline saved, 0 inserted
+    client.call_trpc = AsyncMock(return_value={
+        "items": [
+            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1000, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-20T10:00:00Z"},
+            {"_id": "d_mu", "userId": "u1", "countryId": "c_ua", "muId": "mu_1", "partyId": None, "amount": 500, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
+            {"_id": "d_out", "userId": "u_outsider", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 900, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
+        ],
+    })
+    svc = DonationMonitorService(db=db, client=client)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        assert await svc.sync_transactions(max_pages=5) == 0
+
+    # 2. Second poll: u1 donated +50g (1000 -> 1050) -> 1 delta record of 50g inserted!
+    client.call_trpc = AsyncMock(return_value={
+        "items": [
+            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1050, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T12:00:00Z"},
+        ],
+    })
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        assert await svc.sync_transactions(max_pages=5) == 1
+
+    start_utc, end_utc = get_local_day_bounds(date(2026, 12, 21), "Europe/Kyiv")
+    rows = db.aggregate_donations("c_ua", start_utc, end_utc)
+    assert len(rows) == 1
+    assert rows[0]["username"] == "Luc1fer"
+    assert rows[0]["total"] == Decimal("50")
+
+    # 3. Verify max_pages cap
+    client.call_trpc = AsyncMock(return_value={
+        "items": [
+            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1050, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T12:00:00Z"}
+        ],
+        "nextCursor": "cur_next",
+    })
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        await svc.sync_transactions(max_pages=2)
+    assert client.call_trpc.await_count == 2

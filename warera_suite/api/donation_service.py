@@ -1,0 +1,449 @@
+"""
+WarEra Clan Country Donation Monitor & Scheduled Report Service.
+Polls `mu.getById` and `transaction.getPaginatedTransactions` via the official WarEra API,
+persists matching country treasury donations in SQLite, and sends daily (23:59) + Sunday weekly
+reports to the configured Telegram chat/topic.
+"""
+
+import asyncio
+from datetime import date, datetime, time as dt_time, timedelta, timezone, tzinfo
+import logging
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import httpx
+
+import config
+from donation_adapter import (
+    DonationRecord,
+    _extract_id,
+    _parse_utc_timestamp,
+    extract_transactions_page,
+    parse_country_donation,
+    parse_cumulative_country_donation,
+)
+from donation_db import DonationDB
+from donation_formatter import (
+    format_daily_report,
+    format_weekly_report,
+    split_telegram_message,
+)
+from subscribers_db import SubscribersDB
+from warera_client import WarEraClient
+
+logger = logging.getLogger("WarEraDonationMonitor")
+
+
+class _EuropeKyivFallback(tzinfo):
+    """Deterministic Europe/Kyiv (EET/EEST) tzinfo fallback when system tzdata is absent (e.g. Windows)."""
+
+    @staticmethod
+    def _last_sunday(year: int, month: int) -> date:
+        if month == 12:
+            d = date(year, 12, 31)
+        else:
+            d = date(year, month + 1, 1) - timedelta(days=1)
+        return d - timedelta(days=(d.weekday() + 1) % 7)
+
+    def _is_dst(self, dt: datetime) -> bool:
+        utc_naive = dt.replace(tzinfo=None) - timedelta(hours=2)
+        dst_start = datetime.combine(self._last_sunday(utc_naive.year, 3), dt_time(1, 0))
+        dst_end = datetime.combine(self._last_sunday(utc_naive.year, 10), dt_time(1, 0))
+        return dst_start <= utc_naive < dst_end
+
+    def utcoffset(self, dt: Optional[datetime]) -> timedelta:
+        if dt is not None and self._is_dst(dt):
+            return timedelta(hours=3)
+        return timedelta(hours=2)
+
+    def dst(self, dt: Optional[datetime]) -> timedelta:
+        if dt is not None and self._is_dst(dt):
+            return timedelta(hours=1)
+        return timedelta(0)
+
+    def tzname(self, dt: Optional[datetime]) -> str:
+        return "EEST" if (dt is not None and self._is_dst(dt)) else "EET"
+
+
+def _resolve_timezone(tz_name: str) -> tzinfo:
+    try:
+        return ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        if tz_name in ("Europe/Kyiv", "Europe/Kiev"):
+            return _EuropeKyivFallback()
+        raise
+
+
+def get_local_day_bounds(local_date: date, tz_name: str = "Europe/Kyiv") -> Tuple[datetime, datetime]:
+    """Returns `(start_utc, end_utc)` for `[00:00:00.000000, 23:59:59.999999]` in `tz_name`."""
+    tz = _resolve_timezone(tz_name)
+    start_local = datetime.combine(local_date, dt_time.min, tzinfo=tz)
+    end_local = datetime.combine(local_date, dt_time.max, tzinfo=tz)
+    return start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+
+
+def get_local_week_bounds(
+    local_date: date, tz_name: str = "Europe/Kyiv"
+) -> Tuple[date, date, datetime, datetime]:
+    """Returns `(week_start_date, week_end_date, start_utc, end_utc)` for Mon–Sun in `tz_name`."""
+    week_start = local_date - timedelta(days=local_date.weekday())
+    week_end = week_start + timedelta(days=6)
+    tz = _resolve_timezone(tz_name)
+    start_local = datetime.combine(week_start, dt_time.min, tzinfo=tz)
+    end_local = datetime.combine(week_end, dt_time.max, tzinfo=tz)
+    return week_start, week_end, start_local.astimezone(timezone.utc), end_local.astimezone(timezone.utc)
+
+
+class DonationMonitorService:
+    """Background monitor & report scheduler for MU member donations to target country."""
+
+    def __init__(
+        self,
+        db: Optional[DonationDB] = None,
+        client: Optional[WarEraClient] = None,
+        subscribers_db: Optional[SubscribersDB] = None,
+    ):
+        self.db = db or DonationDB()
+        self.client = client or WarEraClient(
+            base_url=getattr(config, "DONATION_API_BASE_URL", None) or None
+        )
+        self.subscribers_db = subscribers_db or SubscribersDB()
+        self.is_running = False
+        self._http_client: Optional[httpx.AsyncClient] = None
+        self._roster: Dict[str, str] = {}
+        self._roster_updated_at: float = 0.0
+        self._last_poll_at: float = 0.0
+        self._last_pre_sync_date: Optional[date] = None
+
+    @property
+    def mu_id(self) -> str:
+        return str(getattr(config, "DONATION_MU_ID", "") or getattr(config, "MY_CLAN_ID", "") or getattr(config, "DEFAULT_MU_ID", "")).strip()
+
+    @property
+    def country_id(self) -> str:
+        return str(getattr(config, "DONATION_COUNTRY_ID", "") or "").strip()
+
+    @property
+    def timezone_name(self) -> str:
+        return str(getattr(config, "DONATION_REPORT_TIMEZONE", "Europe/Kyiv") or "Europe/Kyiv").strip()
+
+    @property
+    def poll_interval_seconds(self) -> int:
+        mins = max(1, int(getattr(config, "DONATION_POLL_INTERVAL_MINUTES", 15) or 15))
+        return mins * 60
+
+    @property
+    def max_pages_per_cycle(self) -> int:
+        return max(1, int(getattr(config, "DONATION_MAX_PAGES_PER_CYCLE", 10) or 10))
+
+    async def get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = httpx.AsyncClient(timeout=15.0)
+        return self._http_client
+
+    async def close(self) -> None:
+        if self._http_client and not self._http_client.is_closed:
+            await self._http_client.aclose()
+        await self.client.close()
+
+    def stop(self) -> None:
+        self.is_running = False
+
+    def resolve_report_target(self) -> Tuple[Optional[str], Optional[int]]:
+        """Resolves `(chat_id, thread_id)` from config or fallback configured clan group."""
+        cfg_chat = str(getattr(config, "DONATION_REPORT_CHAT_ID", "") or "").strip()
+        cfg_thread_raw = getattr(config, "DONATION_REPORT_THREAD_ID", None)
+        cfg_thread = int(cfg_thread_raw) if str(cfg_thread_raw or "").strip().isdigit() else None
+        if cfg_chat:
+            return cfg_chat, cfg_thread
+
+        for cid in self.subscribers_db.get_all_authorized_chat_ids():
+            gs = self.subscribers_db.get_user_group_settings(cid)
+            if gs.get("enabled") and gs.get("group_chat_id"):
+                return str(gs["group_chat_id"]), gs.get("topic_id")
+        return None, None
+
+    async def refresh_mu_roster(self, force: bool = False) -> Dict[str, str]:
+        """Fetches current MU member IDs and usernames via `mu.getById` (60m cache)."""
+        now = time.time()
+        if not force and self._roster and (now - self._roster_updated_at) < 3600:
+            return self._roster
+
+        if not self.mu_id:
+            logger.warning("DONATION_MU_ID is empty; skipping MU roster refresh.")
+            return self._roster
+
+        try:
+            mu = await self.client.get_military_unit(self.mu_id)
+        except Exception as e:
+            logger.warning("Failed to fetch MU roster (%s): %s", self.mu_id, e)
+            return self._roster
+
+        if not isinstance(mu, dict):
+            logger.warning("Unexpected mu.getById response for %s: %s", self.mu_id, type(mu).__name__)
+            return self._roster
+
+        raw_members = mu.get("members") or []
+        new_roster: Dict[str, str] = {}
+        for entry in raw_members:
+            if isinstance(entry, str) and entry.strip():
+                uid = entry.strip()
+                uname = await self.client.get_user_name(uid, fallback=uid)
+                new_roster[uid] = uname
+            elif isinstance(entry, dict):
+                uid = _extract_id(entry.get("_id") or entry.get("user") or entry.get("userId") or entry.get("id"))
+                if uid:
+                    uname = entry.get("username") or entry.get("name")
+                    if not isinstance(uname, str) or not uname.strip():
+                        uname = await self.client.get_user_name(uid, fallback=uid)
+                    new_roster[uid] = uname.strip()
+
+        if new_roster:
+            self._roster = new_roster
+            self._roster_updated_at = now
+            self.db.update_username_snapshots(new_roster)
+        return self._roster
+
+    async def sync_transactions(self, max_pages: Optional[int] = None, force_roster: bool = False) -> int:
+        """
+        Polls `donation.getManyPaginated` for `countryId` and computes per-member deltas
+        against `donation_baselines` (live cumulative tracking).
+        """
+        if not self.mu_id or not self.country_id:
+            logger.warning("Donation sync skipped: DONATION_MU_ID or DONATION_COUNTRY_ID is not configured.")
+            return 0
+
+        roster = await self.refresh_mu_roster(force=force_roster)
+        member_ids: Set[str] = set(roster.keys())
+        if not member_ids:
+            logger.warning("Donation sync skipped: MU roster is empty for %s.", self.mu_id)
+            return 0
+
+        is_bootstrap = not self.db.has_any_baseline(self.country_id)
+        boot_raw = self.db.get_state(f"baseline_init:{self.country_id}")
+        boot_dt = _parse_utc_timestamp(boot_raw) if boot_raw else None
+
+        pages_limit = max_pages if max_pages is not None else self.max_pages_per_cycle
+        cursor: Optional[str] = None
+        total_inserted = 0
+        to_insert: List[DonationRecord] = []
+
+        for page_idx in range(pages_limit):
+            payload: Dict[str, Any] = {"countryId": self.country_id, "limit": 100}
+            if cursor:
+                payload["cursor"] = cursor
+
+            try:
+                raw_page = await self.client.call_trpc(
+                    "donation.getManyPaginated",
+                    payload,
+                    method="GET",
+                )
+            except Exception as e:
+                logger.error("donation.getManyPaginated failed on page %d: %s", page_idx + 1, e)
+                return total_inserted
+
+            if raw_page is None:
+                logger.warning("donation.getManyPaginated returned None on page %d.", page_idx + 1)
+                break
+
+            items, next_cursor = extract_transactions_page(raw_page)
+            if not items:
+                break
+
+            for raw_doc in items:
+                parsed = parse_cumulative_country_donation(raw_doc, self.country_id, member_ids)
+                if parsed is None:
+                    continue
+
+                uid = parsed["user_id"]
+                total_amt = parsed["total_amount"]
+                upd_utc = parsed["updated_at_utc"]
+                crt_utc = parsed["created_at_utc"]
+                prev_amt = self.db.get_baseline(self.country_id, uid)
+
+                if prev_amt is None:
+                    self.db.set_baseline(self.country_id, uid, total_amt, upd_utc)
+                    # Only count a brand-new donor's first donation if created after baseline init
+                    if not is_bootstrap and boot_dt is not None and crt_utc >= boot_dt:
+                        to_insert.append(
+                            DonationRecord(
+                                transaction_id=f"don_{parsed['doc_id']}_{total_amt}",
+                                user_id=uid,
+                                username_snapshot=roster.get(uid, uid),
+                                mu_id=self.mu_id,
+                                country_id=self.country_id,
+                                amount=total_amt,
+                                currency="gold",
+                                tx_type="countryDonation",
+                                donated_at_utc=upd_utc,
+                                raw_json=parsed["raw_json"],
+                            )
+                        )
+                elif total_amt > prev_amt:
+                    delta = total_amt - prev_amt
+                    self.db.set_baseline(self.country_id, uid, total_amt, upd_utc)
+                    to_insert.append(
+                        DonationRecord(
+                            transaction_id=f"don_{parsed['doc_id']}_{total_amt}",
+                            user_id=uid,
+                            username_snapshot=roster.get(uid, uid),
+                            mu_id=self.mu_id,
+                            country_id=self.country_id,
+                            amount=delta,
+                            currency="gold",
+                            tx_type="countryDonation",
+                            donated_at_utc=upd_utc,
+                            raw_json=parsed["raw_json"],
+                        )
+                    )
+
+            if not next_cursor:
+                break
+            cursor = next_cursor
+
+        if to_insert:
+            total_inserted = self.db.insert_donations(to_insert)
+
+        if is_bootstrap:
+            self.db.set_state(
+                f"baseline_init:{self.country_id}",
+                self.db._to_utc_iso(datetime.now(timezone.utc)),
+            )
+
+        return total_inserted
+
+    def build_daily_report(self, local_date: Optional[date] = None) -> str:
+        tz = _resolve_timezone(self.timezone_name)
+        target_date = local_date or datetime.now(tz).date()
+        start_utc, end_utc = get_local_day_bounds(target_date, self.timezone_name)
+        rows = self.db.aggregate_donations(
+            country_id=self.country_id,
+            start_utc=start_utc,
+            end_utc=end_utc,
+            mu_id=self.mu_id or None,
+        )
+        return format_daily_report(target_date, rows)
+
+    def build_weekly_report(self, local_date: Optional[date] = None) -> str:
+        tz = _resolve_timezone(self.timezone_name)
+        target_date = local_date or datetime.now(tz).date()
+        week_start, week_end, start_utc, end_utc = get_local_week_bounds(target_date, self.timezone_name)
+        rows = self.db.aggregate_donations(
+            country_id=self.country_id,
+            start_utc=start_utc,
+            end_utc=end_utc,
+            mu_id=self.mu_id or None,
+        )
+        return format_weekly_report(week_start, week_end, rows)
+
+    async def send_telegram_report(
+        self,
+        chat_id: str,
+        text: str,
+        message_thread_id: Optional[int] = None,
+    ) -> bool:
+        token = config.TELEGRAM_SNIPER_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN
+        if not token or not chat_id:
+            return False
+        client = await self.get_http_client()
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        for chunk in split_telegram_message(text, max_len=4096):
+            payload: Dict[str, Any] = {
+                "chat_id": str(chat_id),
+                "text": chunk,
+                "disable_web_page_preview": True,
+            }
+            if message_thread_id is not None:
+                payload["message_thread_id"] = message_thread_id
+            try:
+                resp = await client.post(url, json=payload)
+                if resp.status_code != 200:
+                    logger.error("Failed to send donation report to %s: %s", chat_id, resp.text)
+                    return False
+            except Exception as e:
+                logger.error("Error sending donation report to %s: %s", chat_id, e)
+                return False
+        return True
+
+    async def run_scheduled_tick(self, now_utc: Optional[datetime] = None) -> None:
+        """Single scheduler tick: periodic sync + 23:59 daily & Sunday 23:59:30 weekly reports."""
+        now = now_utc or datetime.now(timezone.utc)
+        tz = _resolve_timezone(self.timezone_name)
+        local_now = now.astimezone(tz)
+        local_date = local_now.date()
+
+        # 1. Periodic incremental poll
+        mono_now = time.time()
+        if (mono_now - self._last_poll_at) >= self.poll_interval_seconds:
+            self._last_poll_at = mono_now
+            await self.sync_transactions()
+
+        # 2. Pre-report sync at 23:58:45+
+        in_pre_sync_window = (
+            local_now.hour == 23
+            and (
+                (local_now.minute == 58 and local_now.second >= 45)
+                or local_now.minute == 59
+            )
+        )
+        if in_pre_sync_window and self._last_pre_sync_date != local_date:
+            self._last_pre_sync_date = local_date
+            await self.sync_transactions(force_roster=True)
+
+        # 3. Daily report at 23:59:00+
+        if local_now.hour == 23 and local_now.minute == 59:
+            daily_key = f"daily:{local_date.isoformat()}"
+            if not self.db.is_report_sent(daily_key):
+                if self._last_pre_sync_date != local_date:
+                    self._last_pre_sync_date = local_date
+                    await self.sync_transactions(force_roster=True)
+                chat_id, thread_id = self.resolve_report_target()
+                if chat_id:
+                    report_text = self.build_daily_report(local_date)
+                    if await self.send_telegram_report(chat_id, report_text, message_thread_id=thread_id):
+                        self.db.mark_report_sent(daily_key)
+
+            # 4. Weekly report every Sunday at 23:59:30+ right after daily report
+            if local_now.weekday() == 6 and local_now.second >= 30:
+                iso_year, iso_week, _ = local_date.isocalendar()
+                weekly_key = f"weekly:{iso_year}-W{iso_week:02d}"
+                if not self.db.is_report_sent(weekly_key):
+                    chat_id, thread_id = self.resolve_report_target()
+                    if chat_id:
+                        weekly_text = self.build_weekly_report(local_date)
+                        if await self.send_telegram_report(chat_id, weekly_text, message_thread_id=thread_id):
+                            self.db.mark_report_sent(weekly_key)
+
+    async def start(self) -> None:
+        if self.is_running:
+            return
+        self.is_running = True
+        logger.info(
+            "WarEra Donation Monitor started (mu=%s, country=%s, tz=%s, poll=%sm).",
+            self.mu_id,
+            self.country_id,
+            self.timezone_name,
+            self.poll_interval_seconds // 60,
+        )
+        try:
+            while self.is_running:
+                try:
+                    await self.run_scheduled_tick()
+                except Exception as e:
+                    logger.error("Unexpected error in DonationMonitorService loop: %s", e)
+                await asyncio.sleep(10)
+        finally:
+            self.is_running = False
+            await self.close()
+
+
+_donation_service_instance: Optional[DonationMonitorService] = None
+
+
+def get_donation_monitor_service() -> DonationMonitorService:
+    global _donation_service_instance
+    if _donation_service_instance is None:
+        _donation_service_instance = DonationMonitorService()
+    return _donation_service_instance

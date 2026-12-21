@@ -11,7 +11,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).parent
 
 # Application Versioning
-APP_VERSION = "b.0001.157"
+APP_VERSION = "b.0001.158"
 
 # Load API key from API_key.txt if present
 def get_api_key() -> str:
@@ -130,3 +130,14 @@ DEFAULT_MU_ID: str = os.getenv("DEFAULT_MU_ID", "69af3162a583a3b5f9941e71")
 
 # Optional Web Dashboard API token for mutating POST endpoints outside Home Assistant Ingress
 DASHBOARD_API_TOKEN: str = os.getenv("DASHBOARD_API_TOKEN", "").strip()
+
+# Clan Country Donation Monitor & Scheduled Reports
+DONATION_MONITOR_ENABLED: bool = os.getenv("DONATION_MONITOR_ENABLED", "false").lower() in ("true", "1", "yes")
+DONATION_COUNTRY_ID: str = os.getenv("DONATION_COUNTRY_ID", "").strip()
+DONATION_MU_ID: str = os.getenv("DONATION_MU_ID", DEFAULT_MU_ID).strip()
+DONATION_REPORT_CHAT_ID: str = os.getenv("DONATION_REPORT_CHAT_ID", "").strip()
+DONATION_REPORT_THREAD_ID: str = os.getenv("DONATION_REPORT_THREAD_ID", "").strip()
+DONATION_POLL_INTERVAL_MINUTES: int = int(os.getenv("DONATION_POLL_INTERVAL_MINUTES", "15") or "15")
+DONATION_REPORT_TIMEZONE: str = os.getenv("DONATION_REPORT_TIMEZONE", "Europe/Kyiv").strip() or "Europe/Kyiv"
+DONATION_API_BASE_URL: str = os.getenv("DONATION_API_BASE_URL", "").strip()
+DONATION_MAX_PAGES_PER_CYCLE: int = int(os.getenv("DONATION_MAX_PAGES_PER_CYCLE", "10") or "10")

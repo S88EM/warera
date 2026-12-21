@@ -1087,6 +1087,34 @@ async def handle_text_message(bot: Any, msg: dict):
             "Автоматичні пуші вимкнено. Ви можете перевірити активні аукціони в будь-який час через /contracts."
         )
 
+    elif first_word in ("/donations_today",) or clean_cmd == "donations_today":
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
+            return
+        await bot.send_message(chat_id, svc.build_daily_report())
+
+    elif first_word in ("/donations_week",) or clean_cmd == "donations_week":
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
+            return
+        await bot.send_message(chat_id, svc.build_weekly_report())
+
+    elif first_word in ("/donations_sync",) or clean_cmd == "donations_sync":
+        if not (bot._is_admin(from_user.get("id"), chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.send_message(chat_id, "⛔ Команда доступна лише офіцерам та адміністраторам.")
+            return
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
+            return
+        added = await svc.sync_transactions(force_roster=True)
+        await bot.send_message(chat_id, f"✅ Синхронізацію донатів завершено. Нових записів: <b>{added}</b>.")
+
     elif first_word in ("/revoke", "/відкликати") and len(words) > 1:
         if not bot._is_admin(from_user.get("id"), chat_id):
             await bot.send_message(chat_id, "⛔ Команда доступна лише адміністратору.")

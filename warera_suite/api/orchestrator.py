@@ -47,6 +47,7 @@ class TaskOrchestrator:
         self.market_app = None
         self.sniper_worker = None
         self.clan_tracker = None
+        self.donation_monitor = None
         self.market_bot = None
         self.sniper_bot = None
         self.web_runner = None
@@ -73,6 +74,12 @@ class TaskOrchestrator:
                 self.clan_tracker.stop()
             except Exception as e:
                 logger.debug(f"Error stopping clan_tracker: {e}")
+
+        if self.donation_monitor:
+            try:
+                self.donation_monitor.stop()
+            except Exception as e:
+                logger.debug(f"Error stopping donation_monitor: {e}")
 
         if self.market_bot:
             try:
@@ -171,6 +178,16 @@ class TaskOrchestrator:
                 console.print("[green]✓ Снайпер Telegram-бот для сокланівців активовано.[/green]")
             except Exception as e:
                 console.print(f"[yellow]⚠️ Не вдалося запустити Sniper Bot: {e}[/yellow]")
+
+        # 7. Country Donation Monitor (scheduled 23:59 daily + Sunday weekly reports)
+        if getattr(config, "DONATION_MONITOR_ENABLED", False):
+            try:
+                from donation_service import get_donation_monitor_service
+                self.donation_monitor = get_donation_monitor_service()
+                self.tasks.append(asyncio.create_task(self.donation_monitor.start(), name="donation_monitor"))
+                console.print("[green]✓ Моніторинг донатів у казну країни активовано.[/green]")
+            except Exception as e:
+                console.print(f"[yellow]⚠️ Не вдалося запустити Donation Monitor: {e}[/yellow]")
 
         console.print("=" * 65 + "\n")
 
