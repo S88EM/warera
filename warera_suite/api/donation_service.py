@@ -7,7 +7,10 @@ reports to the configured Telegram chat/topic.
 
 import asyncio
 from datetime import date, datetime, time as dt_time, timedelta, timezone, tzinfo
+import json
 import logging
+import os
+from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -296,10 +299,79 @@ class DonationMonitorService:
 
         return total_inserted
 
+    def _sync_from_shared_donations_file(
+        self,
+        member_ids: Set[str],
+        roster: Dict[str, str],
+    ) -> Optional[int]:
+        """
+        Reads recent country transactions from `/share/warera_country_donations.json`
+        written by `warera_contract_watcher` (0 network calls from WarEra Suite).
+        Returns `int` inserted count if file is fresh, else `None`.
+        """
+        shared_path = Path(os.getenv("WARERA_COUNTRY_DONATIONS_FILE", "/share/warera_country_donations.json"))
+        if not shared_path.exists():
+            return None
+        try:
+            payload = json.loads(shared_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return None
+            if str(payload.get("countryId") or "").strip() != self.country_id:
+                return None
+            upd_raw = payload.get("updated_at")
+            if not upd_raw:
+                return None
+            upd_dt = _parse_utc_timestamp(upd_raw)
+            if upd_dt is None or (datetime.now(timezone.utc) - upd_dt).total_seconds() > 900:
+                return None
+            items = payload.get("items")
+            if not isinstance(items, list):
+                return None
+
+            boot_raw = self.db.get_state(f"baseline_init:{self.country_id}")
+            boot_dt = _parse_utc_timestamp(boot_raw) if boot_raw else None
+
+            to_insert: List[DonationRecord] = []
+            for raw_tx in items:
+                rec = parse_country_donation(
+                    raw_tx=raw_tx,
+                    target_country_id=self.country_id,
+                    mu_member_ids=member_ids,
+                    mu_id=self.mu_id,
+                )
+                if rec is None:
+                    continue
+                if (
+                    boot_dt is not None
+                    and rec.donated_at_utc >= boot_dt
+                    and self.db.has_synthetic_delta_for_user_after(rec.user_id, boot_dt)
+                ):
+                    continue
+                if not rec.username_snapshot and rec.user_id in roster:
+                    rec = DonationRecord(
+                        transaction_id=rec.transaction_id,
+                        user_id=rec.user_id,
+                        username_snapshot=roster[rec.user_id],
+                        mu_id=rec.mu_id,
+                        country_id=rec.country_id,
+                        amount=rec.amount,
+                        currency=rec.currency,
+                        tx_type=rec.tx_type,
+                        donated_at_utc=rec.donated_at_utc,
+                        raw_json=rec.raw_json,
+                    )
+                to_insert.append(rec)
+
+            return self.db.insert_donations(to_insert) if to_insert else 0
+        except Exception as e:
+            logger.debug("Error reading shared country donations file: %s", e)
+            return None
+
     async def sync_transactions(self, max_pages: Optional[int] = None, force_roster: bool = False) -> int:
         """
-        Polls `transaction.getPaginatedTransactions` first (official API key);
-        if unavailable (e.g. 401), falls back to `donation.getManyPaginated` delta tracking.
+        Polls `warera_contract_watcher`'s `/share/warera_country_donations.json` first,
+        then `transaction.getPaginatedTransactions` (official API key),
+        and falls back to `donation.getManyPaginated` delta tracking.
         """
         if not self.mu_id or not self.country_id:
             logger.warning("Donation sync skipped: DONATION_MU_ID or DONATION_COUNTRY_ID is not configured.")
@@ -310,6 +382,10 @@ class DonationMonitorService:
         if not member_ids:
             logger.warning("Donation sync skipped: MU roster is empty for %s.", self.mu_id)
             return 0
+
+        shared_inserted = self._sync_from_shared_donations_file(member_ids, roster)
+        if shared_inserted is not None:
+            return shared_inserted
 
         pages_limit = max_pages if max_pages is not None else self.max_pages_per_cycle
 

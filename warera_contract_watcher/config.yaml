@@ -1,6 +1,6 @@
 name: "WarEra Contract Watcher"
 slug: "warera_contract_watcher"
-version: "1.0.1"
+version: "1.0.2"
 description: "Окремий легкий спостерігач активних найманських контрактів клану WarEra (пише стан у /share для WarEra Suite)"
 url: "https://warera.io"
 arch:
@@ -21,6 +21,8 @@ options:
   warera_x_vid: ""
   warera_x_gr: ""
   api_url: "https://api3.warera.io/trpc/mercenaryContract.getContracts"
+  donation_country_id: "6813b6d546e731854c7ac865"
+  donation_poll_interval_sec: 300
 schema:
   mu_id: str
   poll_interval_sec: int(15,300)
@@ -28,3 +30,5 @@ schema:
   warera_x_vid: str?
   warera_x_gr: str?
   api_url: str?
+  donation_country_id: str?
+  donation_poll_interval_sec: int(60,3600)?

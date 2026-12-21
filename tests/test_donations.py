@@ -299,3 +299,49 @@ async def test_pagination_stop_conditions(tmp_path):
          patch("donation_service.config.DONATION_MU_ID", "mu_1"):
         assert await svc2.sync_transactions(max_pages=5) == 1
     assert client.call_trpc.await_count == 1
+
+
+@pytest.mark.anyio
+async def test_shared_country_donations_file_backfills_without_double_counting(tmp_path, monkeypatch):
+    """Reads /share/warera_country_donations.json from watcher, backfills pre-baseline tx, and avoids double-counting synthetic deltas."""
+    import sys
+    from pathlib import Path
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import write_shared_donations
+
+    db = DonationDB(db_path=tmp_path / "donations_shared.db")
+    boot_dt = datetime(2026, 12, 21, 10, 20, 0, tzinfo=timezone.utc)
+    db.set_state("baseline_init:c_ua", db._to_utc_iso(boot_dt))
+    # Synthetic +5g delta already recorded after baseline_init
+    db.insert_donations([
+        _make_record("don_d1_10579.01", "u1", "Luc1fer", "5", datetime(2026, 12, 21, 10, 22, 0, tzinfo=timezone.utc)),
+    ])
+
+    shared_file = tmp_path / "warera_country_donations.json"
+    write_shared_donations(shared_file, "c_ua", [
+        # Pre-baseline 50g -> MUST be backfilled
+        {"_id": "tx_am", "type": "donation", "user": "u1", "country": "c_ua", "amount": 50, "currency": "gold", "createdAt": "2026-12-21T08:00:00Z"},
+        # Post-baseline 5g -> MUST be skipped because don_d1_10579.01 already recorded it
+        {"_id": "tx_pm", "type": "donation", "user": "u1", "country": "c_ua", "amount": 5, "currency": "gold", "createdAt": "2026-12-21T10:22:00Z"},
+    ])
+    monkeypatch.setenv("WARERA_COUNTRY_DONATIONS_FILE", str(shared_file))
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": ["u1"]})
+    client.get_user_name = AsyncMock(return_value="Luc1fer")
+    client.call_trpc = AsyncMock(side_effect=AssertionError("Should not call API when shared file is fresh"))
+
+    svc = DonationMonitorService(db=db, client=client)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        inserted = await svc.sync_transactions()
+
+    assert inserted == 1
+    start_utc, end_utc = get_local_day_bounds(date(2026, 12, 21), "Europe/Kyiv")
+    rows = db.aggregate_donations("c_ua", start_utc, end_utc)
+    assert len(rows) == 1
+    assert rows[0]["total"] == Decimal("55")

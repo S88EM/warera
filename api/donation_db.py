@@ -118,6 +118,20 @@ class DonationDB:
             ).fetchone()
             return row is not None
 
+    def has_synthetic_delta_for_user_after(self, user_id: str, after_utc: datetime) -> bool:
+        """True if a synthetic `don_*` delta row was already recorded for `user_id` at/after `after_utc`."""
+        after_iso = self._to_utc_iso(after_utc)
+        with closing(self._get_conn()) as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM country_donations
+                WHERE user_id = ? AND transaction_id LIKE 'don\\_%' ESCAPE '\\' AND donated_at_utc >= ?
+                LIMIT 1
+                """,
+                (str(user_id), after_iso),
+            ).fetchone()
+            return row is not None
+
     def update_username_snapshots(self, user_map: Dict[str, str]) -> None:
         """Updates stored `username_snapshot` for existing records when the MU roster refreshes."""
         if not user_map:
