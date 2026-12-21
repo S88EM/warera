@@ -121,6 +121,12 @@ def apply_configuration(opts: dict):
         "min_discount_pct": "EQUIPMENT_MIN_DISCOUNT",
         "god_roll_threshold": "EQUIPMENT_GOD_ROLL_THRESHOLD",
         "sniper_max_damage": "SNIPER_MAX_DAMAGE",
+        "donation_country_id": "DONATION_COUNTRY_ID",
+        "donation_mu_id": "DONATION_MU_ID",
+        "donation_report_chat_id": "DONATION_REPORT_CHAT_ID",
+        "donation_report_thread_id": "DONATION_REPORT_THREAD_ID",
+        "donation_poll_interval_minutes": "DONATION_POLL_INTERVAL_MINUTES",
+        "donation_report_timezone": "DONATION_REPORT_TIMEZONE",
     }
 
     for opt_key, env_key in mapping.items():
@@ -140,6 +146,10 @@ def apply_configuration(opts: dict):
     # Proxy scope toggle
     proxy_market_only = bool(opts.get("proxy_market_only", False))
     os.environ["PROXY_MARKET_ONLY"] = "true" if proxy_market_only else "false"
+
+    # Donation monitor toggle
+    donation_enabled = bool(opts.get("donation_monitor_enabled", False))
+    os.environ["DONATION_MONITOR_ENABLED"] = "true" if donation_enabled else "false"
 
     # Equipment qualities toggles
     qualities = []

@@ -1,6 +1,6 @@
 name: "WarEra Suite"
 slug: "warera_suite"
-version: "2.3.90"
+version: "2.3.91"
 description: "Автономний комплекс для WarEra: Штаб клану (підбір білда за ринковою ціною), Purple Sniper, контракти та баунті в Telegram"
 url: "https://warera.io"
 arch:
@@ -47,6 +47,13 @@ options:
   warera_proxy: ""
   proxy_market_only: false
   require_proxy: false
+  donation_monitor_enabled: false
+  donation_country_id: "6813b6d546e731854c7ac865"
+  donation_mu_id: ""
+  donation_report_chat_id: ""
+  donation_report_thread_id: ""
+  donation_poll_interval_minutes: 15
+  donation_report_timezone: "Europe/Kyiv"
 schema:
   enable_telegram_alerts: bool
   enable_equipment_scanner: bool
@@ -75,3 +82,10 @@ schema:
   warera_proxy: str?
   proxy_market_only: bool?
   require_proxy: bool?
+  donation_monitor_enabled: bool?
+  donation_country_id: str?
+  donation_mu_id: str?
+  donation_report_chat_id: str?
+  donation_report_thread_id: str?
+  donation_poll_interval_minutes: int(1,120)?
+  donation_report_timezone: str?
