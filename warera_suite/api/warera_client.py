@@ -381,7 +381,7 @@ class WarEraClient:
         return await self.call_trpc("user.getUserByNick", {"nick": nick})
 
     async def get_military_unit(self, mu_id: str) -> Optional[Dict[str, Any]]:
-        return await self.call_trpc("militaryUnit.getMilitaryUnitById", {"militaryUnitId": mu_id})
+        return await self.call_trpc("mu.getById", {"muId": mu_id})
 
     async def get_military_unit_members(self, mu_id: str) -> List[Dict[str, Any]]:
         data = await self.call_trpc("militaryUnit.getMilitaryUnitMembers", {"militaryUnitId": mu_id})

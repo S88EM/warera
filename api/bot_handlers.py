@@ -1112,8 +1112,16 @@ async def handle_text_message(bot: Any, msg: dict):
         if not svc.country_id:
             await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
             return
+        was_bootstrap = not svc.db.has_any_baseline(svc.country_id)
         added = await svc.sync_transactions(force_roster=True)
-        await bot.send_message(chat_id, f"✅ Синхронізацію донатів завершено. Нових записів: <b>{added}</b>.")
+        if was_bootstrap and svc.db.has_any_baseline(svc.country_id):
+            await bot.send_message(
+                chat_id,
+                f"✅ Стартову базу донатів зафіксовано (бійців у ростері: <b>{len(svc._roster)}</b>).\n"
+                f"Усі нові донати з цього моменту вже потраплять у звіт.",
+            )
+        else:
+            await bot.send_message(chat_id, f"✅ Синхронізацію донатів завершено. Нових записів: <b>{added}</b>.")
 
     elif first_word in ("/revoke", "/відкликати") and len(words) > 1:
         if not bot._is_admin(from_user.get("id"), chat_id):
