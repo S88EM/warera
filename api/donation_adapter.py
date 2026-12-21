@@ -178,6 +178,12 @@ def parse_country_donation(
         or raw_tx.get("toCountry")
         or raw_tx.get("targetCountry")
         or raw_tx.get("recipientCountryId")
+        or raw_tx.get("receiverId")
+        or raw_tx.get("receiver")
+        or raw_tx.get("to")
+        or raw_tx.get("toId")
+        or raw_tx.get("sellerId")
+        or raw_tx.get("seller")
     )
     if not country_id and str(raw_tx.get("recipientType") or "").lower() == "country":
         country_id = _extract_id(raw_tx.get("recipient") or raw_tx.get("recipientId"))
@@ -194,6 +200,10 @@ def parse_country_donation(
         or raw_tx.get("fromUser")
         or raw_tx.get("fromUserId")
         or raw_tx.get("donorId")
+        or raw_tx.get("buyerId")
+        or raw_tx.get("buyer")
+        or raw_tx.get("from")
+        or raw_tx.get("fromId")
     )
     user_id = _extract_id(raw_user)
     if not user_id or user_id not in mu_member_ids:
@@ -209,9 +219,12 @@ def parse_country_donation(
         if isinstance(uname, str) and uname.strip():
             username_snapshot = uname.strip()
 
-    # TODO: Verify exact currency field (`currency` / `itemCode`) and ensure non-gold items are excluded.
+    # Ensure non-gold item donations are excluded
+    item_code = raw_tx.get("itemCode")
+    if isinstance(item_code, str) and item_code.strip() and item_code.strip().lower() not in ("gold", "money", "g"):
+        return None
     currency = str(raw_tx.get("currency") or raw_tx.get("unit") or "gold").strip().lower()
-    if currency not in ("gold", "g"):
+    if currency not in ("gold", "g", "money"):
         return None
 
     amount = _parse_decimal_amount(raw_tx)

@@ -362,7 +362,16 @@ class DonationMonitorService:
                     )
                 to_insert.append(rec)
 
-            return self.db.insert_donations(to_insert) if to_insert else 0
+            inserted = self.db.insert_donations(to_insert) if to_insert else 0
+            if items and not to_insert:
+                sample = items[0] if isinstance(items[0], dict) else {}
+                logger.info(
+                    "Shared donations file had %d items but 0 matched MU; sample_keys=%s sample_fields=%s",
+                    len(items),
+                    sorted(sample.keys()),
+                    {k: sample.get(k) for k in ("transactionType", "type", "countryId", "country", "buyerId", "sellerId", "userId", "user", "money", "amount", "itemCode", "currency", "createdAt") if k in sample},
+                )
+            return inserted
         except Exception as e:
             logger.debug("Error reading shared country donations file: %s", e)
             return None
