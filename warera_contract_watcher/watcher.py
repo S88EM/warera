@@ -204,6 +204,18 @@ def poll_donations_once(
             break
 
     write_shared_donations(output_path, country_id, collected)
+    if collected and isinstance(collected[0], dict):
+        s = collected[0]
+        sample = {
+            k: s.get(k)
+            for k in (
+                "_id", "id", "type", "transactionType", "country", "countryId",
+                "buyer", "buyerId", "seller", "sellerId", "user", "userId",
+                "from", "to", "money", "amount", "currency", "itemCode", "createdAt",
+            )
+            if k in s
+        }
+        logger.info(f"Sample donation tx keys={sorted(s.keys())} sample={sample}")
     logger.info(f"Synced {len(collected)} recent country transactions to {output_path}")
     return len(collected)
 
