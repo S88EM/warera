@@ -133,6 +133,17 @@ def test_member_rename_and_left_mu_attribution(tmp_path):
         ("u_left", "Leaver", Decimal("15")),
     ]
 
+    # When roster includes non-donating MU members, they appear with 0g sorted alphabetically at bottom
+    rows_with_zeros = db.aggregate_donations(
+        "c_ua", start_utc, end_utc, roster={"u1": "NewName", "u_zero_b": "Zorro", "u_zero_a": "Alpha"}
+    )
+    assert [(r["username"], r["total"]) for r in rows_with_zeros] == [
+        ("NewName", Decimal("50")),
+        ("Leaver", Decimal("15")),
+        ("Alpha", Decimal("0")),
+        ("Zorro", Decimal("0")),
+    ]
+
 
 def test_timezone_boundaries_kyiv_day_and_iso_week(tmp_path):
     """23:58:59 and 00:00:01 in Europe/Kyiv (UTC+2 in Dec) map to the correct local day and Mon–Sun week."""

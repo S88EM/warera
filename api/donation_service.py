@@ -116,6 +116,14 @@ class DonationMonitorService:
         self._http_client: Optional[httpx.AsyncClient] = None
         self._roster: Dict[str, str] = {}
         self._roster_updated_at: float = 0.0
+        try:
+            saved_roster = self.db.get_state("mu_roster_json")
+            if saved_roster:
+                parsed_r = json.loads(saved_roster)
+                if isinstance(parsed_r, dict):
+                    self._roster = {str(k): str(v) for k, v in parsed_r.items()}
+        except Exception:
+            pass
         self._last_poll_at: float = 0.0
         self._last_pre_sync_date: Optional[date] = None
 
@@ -206,6 +214,10 @@ class DonationMonitorService:
             self._roster = new_roster
             self._roster_updated_at = now
             self.db.update_username_snapshots(new_roster)
+            try:
+                self.db.set_state("mu_roster_json", json.dumps(new_roster, ensure_ascii=False))
+            except Exception:
+                pass
         return self._roster
 
     async def _sync_from_transactions_api(
@@ -504,6 +516,7 @@ class DonationMonitorService:
             start_utc=start_utc,
             end_utc=end_utc,
             mu_id=self.mu_id or None,
+            roster=self._roster or None,
         )
         return format_daily_report(target_date, rows)
 
@@ -516,6 +529,7 @@ class DonationMonitorService:
             start_utc=start_utc,
             end_utc=end_utc,
             mu_id=self.mu_id or None,
+            roster=self._roster or None,
         )
         return format_weekly_report(week_start, week_end, rows)
 

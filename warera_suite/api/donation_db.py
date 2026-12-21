@@ -227,9 +227,11 @@ class DonationDB:
         start_utc: datetime,
         end_utc: datetime,
         mu_id: Optional[str] = None,
+        roster: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Aggregates exact Decimal donation totals per `user_id` within `[start_utc, end_utc]`.
+        If `roster` is provided, includes non-donating MU members with `total = Decimal("0")`.
         Sorted descending by total amount, tie-broken ascending by username (case-insensitive).
         """
         start_iso = self._to_utc_iso(start_utc)
@@ -261,6 +263,19 @@ class DonationDB:
             elif uid not in names:
                 names[uid] = uid
 
+        if roster:
+            for uid, uname in roster.items():
+                if uid not in totals:
+                    totals[uid] = Decimal("0")
+                if uname:
+                    names[uid] = uname
+                elif uid not in names:
+                    names[uid] = uid
+
+        has_any_positive = any(t > 0 for t in totals.values())
+        if not has_any_positive and not roster:
+            return []
+
         aggregated = [
             {
                 "user_id": uid,
@@ -268,7 +283,7 @@ class DonationDB:
                 "total": total,
             }
             for uid, total in totals.items()
-            if total > 0
+            if total > 0 or (roster is not None and uid in roster)
         ]
         aggregated.sort(key=lambda item: (-item["total"], item["username"].lower()))
         return aggregated
