@@ -15,6 +15,7 @@ logger = logging.getLogger("WarEraDonationAdapter")
 
 # TODO: Verify exact transaction type string against a live `transaction.getPaginatedTransactions` response.
 COUNTRY_DONATION_TYPES = frozenset({
+    "donation",
     "countryDonation",
     "country_donation",
     "donateToCountry",

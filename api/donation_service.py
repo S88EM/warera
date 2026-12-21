@@ -205,10 +205,101 @@ class DonationMonitorService:
             self.db.update_username_snapshots(new_roster)
         return self._roster
 
+    async def _sync_from_transactions_api(
+        self,
+        member_ids: Set[str],
+        roster: Dict[str, str],
+        pages_limit: int,
+    ) -> Optional[int]:
+        """
+        Attempts to poll `transaction.getPaginatedTransactions` using the official API key.
+        Returns `int` (inserted count) if endpoint succeeded, or `None` if unavailable/401.
+        """
+        watermark = self.db.get_watermark()
+        cutoff_utc = (watermark - timedelta(minutes=15)) if watermark else None
+        cursor: Optional[str] = None
+        newest_seen_utc: Optional[datetime] = None
+        total_inserted = 0
+
+        for page_idx in range(pages_limit):
+            payload: Dict[str, Any] = {"countryId": self.country_id, "limit": 100}
+            if cursor:
+                payload["cursor"] = cursor
+
+            try:
+                raw_page = await self.client.call_trpc(
+                    "transaction.getPaginatedTransactions",
+                    payload,
+                    method="GET",
+                )
+            except Exception as e:
+                logger.warning("transaction.getPaginatedTransactions error on page %d: %s", page_idx + 1, e)
+                return total_inserted if page_idx > 0 else None
+
+            if raw_page is None:
+                return total_inserted if page_idx > 0 else None
+
+            items, next_cursor = extract_transactions_page(raw_page)
+            if not items:
+                break
+
+            to_insert: List[DonationRecord] = []
+            stop_pagination = False
+
+            for raw_tx in items:
+                tx_id = _extract_id(raw_tx.get("_id") or raw_tx.get("transactionId") or raw_tx.get("id"))
+                if tx_id and self.db.has_transaction(tx_id):
+                    stop_pagination = True
+                    break
+
+                raw_ts = _parse_utc_timestamp(
+                    raw_tx.get("createdAt") or raw_tx.get("donatedAt") or raw_tx.get("timestamp") or raw_tx.get("date")
+                )
+                if raw_ts is not None:
+                    if newest_seen_utc is None or raw_ts > newest_seen_utc:
+                        newest_seen_utc = raw_ts
+                    if cutoff_utc is not None and raw_ts < cutoff_utc:
+                        stop_pagination = True
+                        break
+
+                rec = parse_country_donation(
+                    raw_tx=raw_tx,
+                    target_country_id=self.country_id,
+                    mu_member_ids=member_ids,
+                    mu_id=self.mu_id,
+                )
+                if rec is not None:
+                    if not rec.username_snapshot and rec.user_id in roster:
+                        rec = DonationRecord(
+                            transaction_id=rec.transaction_id,
+                            user_id=rec.user_id,
+                            username_snapshot=roster[rec.user_id],
+                            mu_id=rec.mu_id,
+                            country_id=rec.country_id,
+                            amount=rec.amount,
+                            currency=rec.currency,
+                            tx_type=rec.tx_type,
+                            donated_at_utc=rec.donated_at_utc,
+                            raw_json=rec.raw_json,
+                        )
+                    to_insert.append(rec)
+
+            if to_insert:
+                total_inserted += self.db.insert_donations(to_insert)
+
+            if stop_pagination or not next_cursor:
+                break
+            cursor = next_cursor
+
+        if newest_seen_utc is not None and (watermark is None or newest_seen_utc > watermark):
+            self.db.set_watermark(newest_seen_utc)
+
+        return total_inserted
+
     async def sync_transactions(self, max_pages: Optional[int] = None, force_roster: bool = False) -> int:
         """
-        Polls `donation.getManyPaginated` for `countryId` and computes per-member deltas
-        against `donation_baselines` (live cumulative tracking).
+        Polls `transaction.getPaginatedTransactions` first (official API key);
+        if unavailable (e.g. 401), falls back to `donation.getManyPaginated` delta tracking.
         """
         if not self.mu_id or not self.country_id:
             logger.warning("Donation sync skipped: DONATION_MU_ID or DONATION_COUNTRY_ID is not configured.")
@@ -220,11 +311,16 @@ class DonationMonitorService:
             logger.warning("Donation sync skipped: MU roster is empty for %s.", self.mu_id)
             return 0
 
+        pages_limit = max_pages if max_pages is not None else self.max_pages_per_cycle
+
+        tx_inserted = await self._sync_from_transactions_api(member_ids, roster, pages_limit)
+        if tx_inserted is not None:
+            return tx_inserted
+
         is_bootstrap = not self.db.has_any_baseline(self.country_id)
         boot_raw = self.db.get_state(f"baseline_init:{self.country_id}")
         boot_dt = _parse_utc_timestamp(boot_raw) if boot_raw else None
 
-        pages_limit = max_pages if max_pages is not None else self.max_pages_per_cycle
         cursor: Optional[str] = None
         total_inserted = 0
         to_insert: List[DonationRecord] = []

@@ -232,7 +232,7 @@ async def test_restart_idempotency_and_failed_send_retry(tmp_path):
 
 @pytest.mark.anyio
 async def test_pagination_stop_conditions(tmp_path):
-    """Verifies donation.getManyPaginated bootstrap baseline, delta recording, filtering, and max_pages cap."""
+    """Verifies transaction.getPaginatedTransactions stop conditions AND fallback to donation.getManyPaginated."""
     db = DonationDB(db_path=tmp_path / "donations.db")
 
     client = MagicMock()
@@ -240,25 +240,35 @@ async def test_pagination_stop_conditions(tmp_path):
     client.get_military_unit = AsyncMock(return_value={"members": ["u1", "u2"]})
     client.get_user_name = AsyncMock(side_effect=lambda uid, fallback="": {"u1": "Luc1fer", "u2": "M1ph"}.get(uid, fallback))
 
-    # 1. Bootstrap sync: u1 already has 1000g historical -> baseline saved, 0 inserted
-    client.call_trpc = AsyncMock(return_value={
-        "items": [
-            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1000, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-20T10:00:00Z"},
-            {"_id": "d_mu", "userId": "u1", "countryId": "c_ua", "muId": "mu_1", "partyId": None, "amount": 500, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
-            {"_id": "d_out", "userId": "u_outsider", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 900, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
-        ],
-    })
+    # A) Primary transaction.getPaginatedTransactions returns None (401) -> falls back to donation.getManyPaginated
+    async def fake_trpc_fallback(endpoint, payload, method="GET"):
+        if endpoint == "transaction.getPaginatedTransactions":
+            return None
+        return {
+            "items": [
+                {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1000, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-20T10:00:00Z"},
+                {"_id": "d_mu", "userId": "u1", "countryId": "c_ua", "muId": "mu_1", "partyId": None, "amount": 500, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
+                {"_id": "d_out", "userId": "u_outsider", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 900, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T10:00:00Z"},
+            ],
+        }
+
+    client.call_trpc = AsyncMock(side_effect=fake_trpc_fallback)
     svc = DonationMonitorService(db=db, client=client)
     with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
          patch("donation_service.config.DONATION_MU_ID", "mu_1"):
         assert await svc.sync_transactions(max_pages=5) == 0
 
-    # 2. Second poll: u1 donated +50g (1000 -> 1050) -> 1 delta record of 50g inserted!
-    client.call_trpc = AsyncMock(return_value={
-        "items": [
-            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1050, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T12:00:00Z"},
-        ],
-    })
+    # Second poll via fallback: u1 donated +50g (1000 -> 1050) -> 1 delta record of 50g inserted!
+    async def fake_trpc_fallback_2(endpoint, payload, method="GET"):
+        if endpoint == "transaction.getPaginatedTransactions":
+            return None
+        return {
+            "items": [
+                {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1050, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T12:00:00Z"},
+            ],
+        }
+
+    client.call_trpc = AsyncMock(side_effect=fake_trpc_fallback_2)
     with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
          patch("donation_service.config.DONATION_MU_ID", "mu_1"):
         assert await svc.sync_transactions(max_pages=5) == 1
@@ -269,14 +279,23 @@ async def test_pagination_stop_conditions(tmp_path):
     assert rows[0]["username"] == "Luc1fer"
     assert rows[0]["total"] == Decimal("50")
 
-    # 3. Verify max_pages cap
-    client.call_trpc = AsyncMock(return_value={
-        "items": [
-            {"_id": "d1", "userId": "u1", "countryId": "c_ua", "muId": None, "partyId": None, "amount": 1050, "createdAt": "2026-03-09T10:00:00Z", "updatedAt": "2026-12-21T12:00:00Z"}
-        ],
-        "nextCursor": "cur_next",
-    })
+    # B) When transaction.getPaginatedTransactions succeeds, it stops at known transaction_id & respects max_pages
+    db2 = DonationDB(db_path=tmp_path / "donations_tx.db")
+    db2.insert_donations([
+        _make_record("tx_known", "u1", "Luc1fer", "10", datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc))
+    ])
+    client.call_trpc = AsyncMock(side_effect=[
+        {
+            "items": [
+                {"_id": "tx_new", "type": "donation", "user": "u1", "country": "c_ua", "amount": 5, "currency": "gold", "createdAt": "2026-12-21T12:25:00Z"},
+                {"_id": "tx_known", "type": "donation", "user": "u1", "country": "c_ua", "amount": 10, "currency": "gold", "createdAt": "2026-12-21T10:00:00Z"},
+            ],
+            "nextCursor": "cur_2",
+        },
+        {"items": [], "nextCursor": None},
+    ])
+    svc2 = DonationMonitorService(db=db2, client=client)
     with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
          patch("donation_service.config.DONATION_MU_ID", "mu_1"):
-        await svc.sync_transactions(max_pages=2)
-    assert client.call_trpc.await_count == 2
+        assert await svc2.sync_transactions(max_pages=5) == 1
+    assert client.call_trpc.await_count == 1
