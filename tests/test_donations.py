@@ -72,6 +72,23 @@ def test_filtering_includes_only_mu_members_donating_to_target_country():
     assert ok is not None
     assert ok.amount == Decimal("25.5")
 
+    # Live WarEra transaction.getPaginatedTransactions schema: sellerCountryId + buyerId + money
+    live_schema_ok = parse_country_donation(
+        {
+            "_id": "6b2903be4eb33ac5996f11c3",
+            "transactionType": "donation",
+            "buyerId": "u1",
+            "sellerCountryId": "c_ua",
+            "money": 100,
+            "createdAt": "2026-12-21T10:47:26.490Z",
+        },
+        target_country_id="c_ua",
+        mu_member_ids=members,
+        mu_id="mu_1",
+    )
+    assert live_schema_ok is not None
+    assert live_schema_ok.amount == Decimal("100")
+
     # Non-member
     assert parse_country_donation(
         {"_id": "t_non_mem", "type": "countryDonation", "user": "u999", "country": "c_ua", "amount": 50, "currency": "gold", "createdAt": base_ts},

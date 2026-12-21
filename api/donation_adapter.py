@@ -13,7 +13,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("WarEraDonationAdapter")
 
-# TODO: Verify exact transaction type string against a live `transaction.getPaginatedTransactions` response.
 COUNTRY_DONATION_TYPES = frozenset({
     "donation",
     "countryDonation",
@@ -171,9 +170,9 @@ def parse_country_donation(
     if tx_type in EXCLUDED_TX_TYPES or tx_type not in COUNTRY_DONATION_TYPES:
         return None
 
-    # TODO: Verify exact recipient country field (`country`, `countryId`, `toCountry`, `recipientCountry`).
     country_id = _extract_id(
-        raw_tx.get("country")
+        raw_tx.get("sellerCountryId")
+        or raw_tx.get("country")
         or raw_tx.get("countryId")
         or raw_tx.get("toCountry")
         or raw_tx.get("targetCountry")
