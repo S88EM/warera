@@ -531,6 +531,43 @@ async def handle_callback_query(bot: Any, cb: dict):
         await bot.send_message(chat_id, txt, reply_markup=kb)
         return
 
+    elif data in ("donations_today", "donations_week", "donations_sync"):
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.answer_callback(cb_id, "⚠️ DONATION_COUNTRY_ID не налаштовано", show_alert=True)
+            return
+        is_priv = bot._is_admin(from_user.get("id"), chat_id) or bot.subscribers_db.is_contract_officer(chat_id)
+        if data == "donations_sync":
+            if not is_priv:
+                await bot.answer_callback(cb_id, "⛔ Тільки для офіцерів та адміна", show_alert=True)
+                return
+            await bot.answer_callback(cb_id, "🔄 Синхронізую донати...")
+            was_bootstrap = not svc.db.has_any_baseline(svc.country_id)
+            added = await svc.sync_transactions(force_roster=True)
+            if was_bootstrap and svc.db.has_any_baseline(svc.country_id):
+                note = f"✅ Базу зафіксовано (бійців: {len(svc._roster)})."
+            else:
+                note = f"✅ Синхронізовано (нових: {added})."
+            txt = f"{note}\n\n{svc.build_daily_report()}"
+        elif data == "donations_today":
+            await bot.answer_callback(cb_id, "🪙 Донати за сьогодні")
+            txt = svc.build_daily_report()
+        else:
+            await bot.answer_callback(cb_id, "📊 Донати за тиждень")
+            txt = svc.build_weekly_report()
+
+        kb_rows = []
+        if is_priv:
+            kb_rows.append([{"text": "🔄 Синхронізувати зараз", "callback_data": "donations_sync"}])
+        kb_rows.append([
+            {"text": "🪙 Сьогодні", "callback_data": "donations_today"},
+            {"text": "📊 Тиждень", "callback_data": "donations_week"},
+        ])
+        kb_rows.append([{"text": "🔙 Головне меню", "callback_data": "menu_main"}])
+        await bot.send_message(chat_id, txt, reply_markup={"inline_keyboard": kb_rows})
+        return
+
     elif data == "menu_bounty_focus_select":
         await bot.answer_callback(cb_id, "🎯 Завантажую активні битви...")
         text, kb = await format_focus_select_screen(bot.subscribers_db, chat_id=chat_id, page=0)

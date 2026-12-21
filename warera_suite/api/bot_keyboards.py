@@ -30,6 +30,10 @@ def build_main_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> d
             {"text": "🔔 Групові пінги ➡️", "callback_data": "menu_group"},
             {"text": "💊 Реген під пігулкою ➡️", "callback_data": "menu_pill_regen"},
         ],
+        [
+            {"text": "🪙 Донати: Сьогодні", "callback_data": "donations_today"},
+            {"text": "📊 Донати: Тиждень", "callback_data": "donations_week"},
+        ],
     ]
     if is_officer:
         officer_on = subscribers_db.is_officer_alerts_enabled(chat_id)
