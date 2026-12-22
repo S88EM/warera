@@ -8,6 +8,9 @@ configuration:
   enable_web_dashboard:
     name: "Веб-дашборд у бічній панелі (Ingress)"
     description: "Вбудований інтерфейс WarEra прямо в меню Home Assistant"
+  public_base_url:
+    name: "Публічний HTTPS URL дашборду"
+    description: "Опціонально: https://your-domain.example для компактних прев'ю іконок дропу T4/T5/T6 у Telegram"
   equipment_scan_interval:
     name: "Частота сканування спорядження (секунди)"
     description: "Інтервал між перевірками ринку зброї та броні (за замовчуванням 1 сек)"

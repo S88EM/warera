@@ -17,7 +17,7 @@ import httpx
 import config
 from battle_analyzer import get_shared_battle_analyzer, WarEraBattleAnalyzer
 from data_manager import get_data_file
-from equipment_data import resolve_drop_icon_url
+from equipment_data import resolve_drop_preview_url
 from subscribers_db import SubscribersDB, get_shared_subscribers_db
 from telegram_base import TelegramSender, escape_html, format_int
 
@@ -133,13 +133,13 @@ class BattleSniperWorker:
 
     @staticmethod
     def build_drop_icon_preview(tier: str, item_code: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """Builds Telegram Bot API 7.0+ link_preview_options for a compact item/case icon."""
-        icon_url = resolve_drop_icon_url(tier, item_code)
-        if not icon_url:
+        """Builds Telegram Bot API 7.0+ link_preview_options pointing to the compact OG wrapper."""
+        preview_url = resolve_drop_preview_url(tier, item_code)
+        if not preview_url:
             return None
         return {
             "is_disabled": False,
-            "url": icon_url,
+            "url": preview_url,
             "prefer_small_media": True,
             "show_above_text": False,
         }
@@ -556,13 +556,12 @@ class BattleSniperWorker:
         gap = rc.get("gap_to_next", 0)
         total_purple = rc.get("total_purple_plus_items", 1)
 
-        urgent_tag = "🔴 " if min_dmg < 100_000 else ""
         safe_reg = escape_html(reg)
         safe_item = escape_html(item_name)
         safe_holder = escape_html(holder)
 
         lines = [
-            f"🟣 {urgent_tag}<b>ФІОЛЕТОВИЙ ДРОП • {safe_reg}</b>",
+            f"🟣 <b>ФІОЛЕТОВИЙ ДРОП • {safe_reg}</b>",
             f"<blockquote><i>{btype}</i> • Р#<code>{r_num}</code> • До кінця: <code>~{mins} хв</code>\n"
             f"Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (ранг #<code>{cutoff_rank}</code>)\n"
             f"Лут: {safe_item} • Тримає: <code>{safe_holder}</code>\n"

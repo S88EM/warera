@@ -15,7 +15,8 @@ RUN apk add --no-cache \
     curl \
     jq \
     tar \
-    ca-certificates
+    ca-certificates \
+    py3-pillow
 
 # Install wgcf & wireproxy for optional built-in Cloudflare WARP SOCKS5 proxy
 RUN ARCH="$(uname -m)" && \

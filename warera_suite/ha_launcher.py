@@ -127,6 +127,7 @@ def apply_configuration(opts: dict):
         "donation_report_thread_id": "DONATION_REPORT_THREAD_ID",
         "donation_poll_interval_minutes": "DONATION_POLL_INTERVAL_MINUTES",
         "donation_report_timezone": "DONATION_REPORT_TIMEZONE",
+        "public_base_url": "PUBLIC_BASE_URL",
     }
 
     for opt_key, env_key in mapping.items():

@@ -75,13 +75,84 @@ def is_client_clan_domain(request: web.Request) -> bool:
     )
 
 
+def _is_public_drop_preview_request(request: web.Request) -> bool:
+    """Narrow auth exemption strictly for Telegram's crawler fetching drop badge previews."""
+    if request.method != "GET":
+        return False
+    p = request.path or ""
+    return p.startswith("/preview/drop/") or p.startswith("/api/drop-icon/")
+
+
+async def handle_drop_icon(request: web.Request) -> web.Response:
+    from drop_icon_renderer import normalize_item_slug, render_drop_badge_png, validate_tier
+
+    tier = validate_tier(request.match_info.get("tier", ""))
+    item_slug = normalize_item_slug(request.match_info.get("item", ""))
+    if not tier or not item_slug:
+        return web.Response(status=400, text="Invalid tier or item")
+    try:
+        png_bytes = render_drop_badge_png(tier, item_slug)
+    except Exception as e:
+        logger.error(f"Failed to render drop icon {tier}/{item_slug}: {e}")
+        return web.Response(status=404, text="Icon not found")
+    return web.Response(
+        body=png_bytes,
+        content_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+async def handle_drop_preview(request: web.Request) -> web.Response:
+    import html as _html
+    from drop_icon_renderer import get_drop_preview_metadata, normalize_item_slug, validate_tier
+
+    tier = validate_tier(request.match_info.get("tier", ""))
+    item_slug = normalize_item_slug(request.match_info.get("item", ""))
+    if not tier or not item_slug:
+        return web.Response(status=400, text="Invalid tier or item")
+
+    item_name, tier_label, rarity_uk = get_drop_preview_metadata(tier, item_slug)
+    public_base = (getattr(config, "PUBLIC_BASE_URL", "") or "").rstrip("/")
+    if not public_base.startswith("https://"):
+        public_base = f"{request.scheme}://{request.host}"
+    image_url = f"{public_base}/api/drop-icon/{tier}/{item_slug}.png"
+
+    title = _html.escape(f"{item_name} • {tier_label}", quote=True)
+    desc = _html.escape(f"WarEra Drop • {rarity_uk}", quote=True)
+    safe_img = _html.escape(image_url, quote=True)
+    doc = (
+        "<!doctype html>"
+        "<html lang=\"uk\"><head><meta charset=\"utf-8\">"
+        f"<title>{title}</title>"
+        '<meta property="og:type" content="website">'
+        f'<meta property="og:title" content="{title}">'
+        f'<meta property="og:description" content="{desc}">'
+        f'<meta property="og:image" content="{safe_img}">'
+        '<meta property="og:image:width" content="256">'
+        '<meta property="og:image:height" content="256">'
+        '<meta name="twitter:card" content="summary">'
+        f"</head><body><img src=\"{safe_img}\" width=\"256\" height=\"256\" alt=\"{title}\"></body></html>"
+    )
+    return web.Response(
+        text=doc,
+        content_type="text/html",
+        charset="utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
 @web.middleware
 async def cors_and_headers_middleware(request: web.Request, handler):
     if request.method == "OPTIONS":
         resp = web.Response(status=204)
     else:
         required_token = getattr(config, "DASHBOARD_API_TOKEN", "")
-        if request.method == "POST" and required_token and not is_client_ingress(request):
+        if (
+            request.method == "POST"
+            and required_token
+            and not is_client_ingress(request)
+            and not _is_public_drop_preview_request(request)
+        ):
             auth_header = request.headers.get("Authorization", "")
             bearer = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
             provided = request.headers.get("X-Dashboard-Token", "").strip() or bearer
@@ -639,6 +710,10 @@ def create_app(app_instance: Optional[Any] = None) -> web.Application:
 
     app.router.add_post(r"/{prefix:.*}api/scan", handle_scan)
     app.router.add_post(r"/{prefix:.*}api/control", handle_control)
+
+    # Public compact drop badge previews for Telegram crawler (strictly allowlisted GET)
+    app.router.add_get(r"/api/drop-icon/{tier}/{item}.png", handle_drop_icon)
+    app.router.add_get(r"/preview/drop/{tier}/{item}", handle_drop_preview)
 
     # HTML Views and Fallbacks
     app.router.add_get(r"/{tail:.*}", handle_html_views)

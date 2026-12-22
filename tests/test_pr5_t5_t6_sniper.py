@@ -105,7 +105,8 @@ def test_legacy_subscriber_defaults_t5_t6_off(tmp_path):
     assert gs["events"]["sniper"] is True
 
 
-def test_t5_t6_alert_triggers_dedup_and_card_html(tmp_path):
+def test_t5_t6_alert_triggers_dedup_and_card_html(tmp_path, monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://mace.example.com")
     db = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
     db.register_user("u1", "Alpha")
     db.set_user_tier_alerts("u1", "t5", True)
@@ -165,7 +166,7 @@ def test_t5_t6_alert_triggers_dedup_and_card_html(tmp_path):
     assert "<blockquote>\n" not in dm_text and "\n</blockquote>" not in dm_text
     assert "Оцінка" not in dm_text
     assert dm_call.kwargs["link_preview_options"]["prefer_small_media"] is True
-    assert dm_call.kwargs["link_preview_options"]["url"] == "https://media.warera.io/images/itemsv2/tank.png"
+    assert dm_call.kwargs["link_preview_options"]["url"] == "https://mace.example.com/preview/drop/t5/tank"
     assert grp_call.args[0] == "-100999"
     assert grp_call.kwargs["message_thread_id"] == 5
 

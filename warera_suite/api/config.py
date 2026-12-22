@@ -120,6 +120,14 @@ SNIPER_MAX_DAMAGE: int = int(os.getenv("SNIPER_MAX_DAMAGE", "75000"))
 SNIPER_WINDOW_MINUTES: int = int(os.getenv("SNIPER_WINDOW_MINUTES", "20"))
 DROP_ICON_BASE_URL: str = os.getenv("DROP_ICON_BASE_URL", "").strip()
 
+
+def get_public_base_url() -> str:
+    raw = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    return raw if raw.startswith("https://") else ""
+
+
+PUBLIC_BASE_URL: str = get_public_base_url()
+
 SNIPER_BOT_PASSWORD: str = os.getenv("SNIPER_BOT_PASSWORD", "")
 
 # Clan & Country defaults (SSOT)

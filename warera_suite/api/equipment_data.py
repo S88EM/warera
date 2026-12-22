@@ -124,6 +124,44 @@ def get_item_image_url(item_code: str) -> str:
     return f"{DEFAULT_DROP_ICON_BASE_URL}/{base}.png"
 
 
+def normalize_drop_item_slug(tier: str, item_code: str | None = None) -> str:
+    """Normalizes an item code to a safe badge slug, falling back to tier case sprite."""
+    clean_code = str(item_code or "").strip()
+    if clean_code:
+        safe_code = "".join(ch for ch in clean_code if ch.isalnum() or ch in ("_", "-"))
+        if safe_code:
+            low = safe_code.lower()
+            if low == "case1":
+                return "case_elite"
+            if low == "case2":
+                return "case"
+            for prefix in ("boots", "helmet", "chest", "pants", "gloves"):
+                if low.startswith(prefix):
+                    return prefix
+            return low
+    norm_tier = _TIER_ICON_ALIASES.get(str(tier or "").strip().lower(), "t4")
+    return {"t4": "sniper", "t5": "case_elite", "t6": "case"}.get(norm_tier, "sniper")
+
+
+def resolve_drop_preview_url(tier: str, item_code: str | None = None) -> str | None:
+    """Returns `{PUBLIC_BASE_URL}/preview/drop/{tier}/{item}` when HTTPS PUBLIC_BASE_URL is configured."""
+    import os
+    import sys
+
+    public_base = os.getenv("PUBLIC_BASE_URL", "").strip()
+    if not public_base:
+        cfg = sys.modules.get("config")
+        public_base = str(getattr(cfg, "PUBLIC_BASE_URL", "") or "").strip() if cfg else ""
+    public_base = public_base.rstrip("/")
+    if not public_base.startswith("https://"):
+        return None
+    norm_tier = _TIER_ICON_ALIASES.get(str(tier or "").strip().lower())
+    if norm_tier not in ("t4", "t5", "t6"):
+        return None
+    slug = normalize_drop_item_slug(norm_tier, item_code)
+    return f"{public_base}/preview/drop/{norm_tier}/{slug}"
+
+
 def resolve_drop_icon_url(tier: str, item_code: str | None = None) -> str | None:
     """Resolves a public HTTPS icon URL for a specific drop item or tier case fallback."""
     import os

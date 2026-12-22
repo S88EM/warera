@@ -8,6 +8,9 @@ configuration:
   enable_web_dashboard:
     name: "Web Dashboard in Sidebar (Ingress)"
     description: "Embedded WarEra dashboard in the Home Assistant sidebar"
+  public_base_url:
+    name: "Public HTTPS Dashboard URL"
+    description: "Optional: https://your-domain.example for compact T4/T5/T6 drop badge previews in Telegram"
   equipment_scan_interval:
     name: "Equipment Scan Interval (seconds)"
     description: "Delay between equipment market scans (default: 1 sec)"
