@@ -229,3 +229,66 @@ def test_sniper_menu_ui_and_custom_pending_input(tmp_path):
             "text": "17", "from": {"id": 1}, "chat": {"id": "u1"},
         }))
         assert db.get_user_tier_minutes("u1", "t5") == 17
+
+
+def test_snipe_urgency_icon_and_tier_threshold_filtering():
+    battles = [
+        {
+            "battleId": "b_too_high",
+            "type": "war",
+            "region": {"name": "TooHigh"},
+            "attacker": {"name": "UA", "roundPoints": 200},
+            "defender": {"name": "PL", "roundPoints": 150},
+            "round": {"number": 1},
+            "timing": {"isSniperWindow": True, "minutesLeft": 15, "formattedEta": "~15 хв"},
+            "roundCutoff": {"has_purple": True, "min_damage_for_purple": 297_386, "cutoff_rank": 5, "last_purple_item": {"name": "Sniper"}},
+            "battleCutoff": {"has_purple": False},
+            "dropTargets": {
+                "t4": {"has_drop": True, "min_damage": 297_386},
+                "t5": {"has_drop": True, "min_damage": 1_474_123},
+            },
+            "wareraUrl": "https://app.warera.io/battle/b_too_high",
+        },
+        {
+            "battleId": "b_t5_match",
+            "type": "war",
+            "region": {"name": "MatchT5"},
+            "attacker": {"name": "UA", "roundPoints": 220},
+            "defender": {"name": "DE", "roundPoints": 100},
+            "round": {"number": 2},
+            "timing": {"isSniperWindow": True, "minutesLeft": 14, "formattedEta": "~14 хв"},
+            "roundCutoff": {"has_purple": True, "min_damage_for_purple": 180_000, "cutoff_rank": 10, "last_purple_item": {"name": "Sniper"}},
+            "battleCutoff": {"has_purple": False},
+            "dropTargets": {
+                "t4": {"has_drop": True, "min_damage": 180_000},
+                "t5": {"has_drop": True, "min_damage": 300_000},
+            },
+            "wareraUrl": "https://app.warera.io/battle/b_t5_match",
+        },
+    ]
+
+    # Only T4<=100k enabled -> both battles excluded, clean empty state
+    tiers_t4_only = {
+        "t4": {"enabled": True, "max_damage": 100_000, "minutes": 20},
+        "t5": {"enabled": False, "max_damage": 350_000, "minutes": 20},
+        "t6": {"enabled": False, "max_damage": 1_000_000, "minutes": 25},
+    }
+    txt_empty = bot_formatter.format_battles_text(battles, sniper_only=True, max_dmg=100_000, tier_settings=tiers_t4_only)
+    assert "🟣≤100k" in txt_empty
+    assert "TooHigh" in txt_empty  # shown in "Відсіяно за порогом"
+    assert "Немає битв у вікні в межах твоїх лімітів" in txt_empty
+    assert "<blockquote>\n" not in txt_empty
+
+    # T4<=100k + T5<=350k enabled -> MatchT5 included, TooHigh excluded, leading 🔥 used (not 🔴)
+    tiers_t4_t5 = {
+        "t4": {"enabled": True, "max_damage": 100_000, "minutes": 20},
+        "t5": {"enabled": True, "max_damage": 350_000, "minutes": 20},
+        "t6": {"enabled": False, "max_damage": 1_000_000, "minutes": 25},
+    }
+    txt = bot_formatter.format_battles_text(battles, sniper_only=True, max_dmg=100_000, tier_settings=tiers_t4_t5)
+    assert "🟣≤100k • 🟡≤350k" in txt
+    assert "MatchT5" in txt
+    assert "TooHigh" not in txt
+    assert "🔥 <b>1. MatchT5</b>" in txt
+    assert "🔴 <b>1." not in txt
+    assert "<blockquote>\n" not in txt

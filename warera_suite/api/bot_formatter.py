@@ -209,22 +209,70 @@ def build_auctions_menu_text(subscribers_db: Any, chat_id: Optional[str] = None)
     )
 
 
-def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dmg: int) -> str:
+def _build_sniper_limits_label(tier_settings: Dict[str, Dict[str, Any]]) -> str:
+    parts = []
+    for tk, ico in (("t4", "🟣"), ("t5", "🟡"), ("t6", "🔴")):
+        cfg = tier_settings.get(tk) or {}
+        if cfg.get("enabled"):
+            parts.append(f"{ico}≤{_short_dmg(int(cfg.get('max_damage') or 0))}")
+    return " • ".join(parts) if parts else "ВИМК."
+
+
+def _get_tier_drop_min_dmg(battle: Dict[str, Any], tier_key: str) -> Optional[int]:
+    dt = (battle.get("dropTargets") or {}).get(tier_key)
+    if isinstance(dt, dict) and dt.get("has_drop"):
+        return int(dt.get("min_damage") or 0)
+    if tier_key == "t4":
+        rc = battle.get("roundCutoff") or {}
+        if rc.get("has_purple"):
+            return int(rc.get("min_damage_for_purple") or 0)
+    return None
+
+
+def _battle_matches_sniper_tiers(
+    battle: Dict[str, Any],
+    tier_settings: Dict[str, Dict[str, Any]],
+    enforce_minutes: bool,
+) -> bool:
+    tm = battle.get("timing") or {}
+    eta_mins = tm.get("minutesLeft", 999)
+    for tk in ("t4", "t5", "t6"):
+        cfg = tier_settings.get(tk) or {}
+        if not cfg.get("enabled"):
+            continue
+        min_dmg = _get_tier_drop_min_dmg(battle, tk)
+        if min_dmg is None:
+            continue
+        if min_dmg > int(cfg.get("max_damage") or 0):
+            continue
+        if enforce_minutes and cfg.get("minutes") is not None:
+            if eta_mins <= int(cfg["minutes"]):
+                return True
+        elif tm.get("isSniperWindow"):
+            return True
+    return False
+
+
+def format_battles_text(
+    battles: List[Dict[str, Any]],
+    sniper_only: bool,
+    max_dmg: int,
+    tier_settings: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
     formatted_max = format_int(max_dmg)
+    enforce_minutes = tier_settings is not None
+    effective_tiers = tier_settings if tier_settings is not None else {
+        "t4": {"enabled": True, "max_damage": max_dmg, "minutes": None},
+        "t5": {"enabled": False, "max_damage": 350_000, "minutes": None},
+        "t6": {"enabled": False, "max_damage": 1_000_000, "minutes": None},
+    }
+    limits_label = _build_sniper_limits_label(effective_tiers)
 
     if sniper_only:
-        tier_meta = (("t6", "🔴", "T6"), ("t5", "🟡", "T5"), ("t4", "🟣", "T4"))
         target_battles = [
             b for b in battles
             if b.get("type") != "tournament"
-            and b.get("timing", {}).get("isSniperWindow")
-            and (
-                (b.get("roundCutoff", {}).get("has_purple") and (b.get("roundCutoff", {}).get("min_damage_for_purple") or 0) <= max_dmg)
-                or any(
-                    isinstance((b.get("dropTargets") or {}).get(tk), dict) and (b.get("dropTargets") or {}).get(tk, {}).get("has_drop")
-                    for tk in ("t5", "t6")
-                )
-            )
+            and _battle_matches_sniper_tiers(b, effective_tiers, enforce_minutes=enforce_minutes)
         ]
         if not target_battles:
             exceeded = [
@@ -257,12 +305,10 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
                 exceeded_text = "\nВідсіяно за порогом:\n" + "\n".join(ex_lines)
 
             return (
-                f"🎯 <b>СНАЙПЕРСЬКЕ ВІКНО • ≤ {formatted_max}</b>\n"
-                "<blockquote>\n"
-                f"⚪️ Немає битв у вікні з порогом до <code>{formatted_max}</code> шкоди.\n"
+                f"🎯 <b>СНАЙПЕРСЬКЕ ВІКНО • {limits_label}</b>\n"
+                f"<blockquote>⚪️ Немає битв у вікні в межах твоїх лімітів.\n"
                 f"Найближчий раунд: <b>{next_name}</b> (<code>~{escape_html(next_eta)}</code>)"
-                f"{exceeded_text}\n"
-                "</blockquote>"
+                f"{exceeded_text}</blockquote>"
             )
     else:
         target_battles = [
@@ -275,7 +321,7 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
         ]
 
     header = (
-        f"🎯 <b>СНАЙПЕРСЬКЕ ВІКНО • ≤ {formatted_max}</b>"
+        f"🎯 <b>СНАЙПЕРСЬКЕ ВІКНО • {limits_label}</b>"
         if sniper_only
         else f"⚔️ <b>АКТИВНІ БИТВИ • ≤ {formatted_max}</b>"
     )
@@ -298,7 +344,7 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
             item_str = escape_html(rc["last_purple_item"]["name"]) if rc.get("has_purple") else "—"
             eta_str = escape_html(b.get("timing", {}).get("formattedEta", "—").lstrip("~"))
             lines.append(f"{idx}. <b>{reg}</b>: <code>{dmg_str}</code> ({item_str}) • <code>~{eta_str}</code>")
-        return f"{header}\n<blockquote expandable>\n" + "\n".join(lines) + "\n</blockquote>"
+        return f"{header}\n<blockquote expandable>" + "\n".join(lines) + "</blockquote>"
 
     blocks = []
     for idx, b in enumerate(target_battles[:8], 1):
@@ -313,7 +359,7 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
         bc = b["battleCutoff"]
         tm = b.get("timing", {})
         eta_clean = escape_html(tm.get("formattedEta", "—").lstrip("~").strip())
-        dot = "🔴" if tm.get("isSniperWindow") else "🟢"
+        dot = "🔥" if tm.get("isSniperWindow") else "🟢"
 
         entry = [f"{dot} <b>{idx}. {reg}</b> (<i>{btype}</i> • Р#<code>{r_num}</code> • <code>~{eta_clean}</code>)"]
         entry.append(f"   {att} (<code>{att_pts}</code>) vs {dff} (<code>{def_pts}</code>)")

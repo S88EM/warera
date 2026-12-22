@@ -71,7 +71,13 @@ class SniperBotController(BaseTelegramBot):
             )
 
         max_dmg = self.subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
-        return bot_formatter.format_battles_text(battles, sniper_only, max_dmg)
+        tier_settings = None
+        if sniper_only and chat_id and hasattr(self.subscribers_db, "get_user_tier_settings"):
+            tier_settings = {
+                tk: self.subscribers_db.get_user_tier_settings(chat_id, tk)
+                for tk in ("t4", "t5", "t6")
+            }
+        return bot_formatter.format_battles_text(battles, sniper_only, max_dmg, tier_settings=tier_settings)
 
     async def _get_contracts_data(self, chat_id: Optional[str] = None) -> Tuple[str, dict]:
         analyzer = get_shared_battle_analyzer()
