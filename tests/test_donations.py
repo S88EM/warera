@@ -388,3 +388,72 @@ async def test_shared_country_donations_file_backfills_without_double_counting(t
     rows = db.aggregate_donations("c_ua", start_utc, end_utc)
     assert len(rows) == 1
     assert rows[0]["total"] == Decimal("55")
+
+
+@pytest.mark.anyio
+async def test_luc1fer_25g_not_suppressed_by_old_synthetic_delta_and_backfill_idempotent(tmp_path, monkeypatch):
+    """Regression: an old synthetic don_* row from a previous day MUST NOT suppress Luc1fer's real 25g donation,
+    and backfilled transactions older than already-stored rows must still be ingested without double-counting."""
+    import sys
+    from pathlib import Path
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import write_shared_donations
+
+    lucifer_id = "69ac307162639a4c2ec5a0a5"
+    country_id = "6813b6d546e731854c7ac865"
+
+    db = DonationDB(db_path=tmp_path / "donations_lucifer.db")
+    boot_dt = datetime(2026, 12, 21, 10, 20, 0, tzinfo=timezone.utc)
+    db.set_state(f"baseline_init:{country_id}", db._to_utc_iso(boot_dt))
+    # Previous-day synthetic delta row for Luc1fer (10g on Dec 21) AND a newer real tx on Dec 22 (05:45Z)
+    db.insert_donations([
+        _make_record("don_old_10", lucifer_id, "Luc1fer", "10", datetime(2026, 12, 21, 10, 22, 0, tzinfo=timezone.utc), country_id=country_id),
+        _make_record("tx_newer", "u_other", "Other", "250", datetime(2026, 12, 22, 5, 45, 0, tzinfo=timezone.utc), country_id=country_id),
+    ])
+
+    shared_file = tmp_path / "warera_country_donations.json"
+    write_shared_donations(shared_file, country_id, [
+        # Already-stored newer tx comes FIRST in the file (must NOT cause early break!)
+        {
+            "_id": "tx_newer",
+            "money": 250,
+            "buyerId": "u_other",
+            "sellerCountryId": country_id,
+            "transactionType": "donation",
+            "createdAt": "2026-12-22T05:45:00.000Z",
+        },
+        # Exact Luc1fer morning donation from production (older than tx_newer!)
+        {
+            "_id": "6b2a041ef7ee9ac24ecb34d9",
+            "money": 25,
+            "buyerId": lucifer_id,
+            "sellerCountryId": country_id,
+            "transactionType": "donation",
+            "createdAt": "2026-12-22T05:01:18.093Z",
+        },
+    ])
+    monkeypatch.setenv("WARERA_COUNTRY_DONATIONS_FILE", str(shared_file))
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": [lucifer_id, "u_other"]})
+    client.get_user_name = AsyncMock(side_effect=lambda uid, fallback="": {lucifer_id: "Luc1fer", "u_other": "Other"}.get(uid, fallback))
+    client.call_trpc = AsyncMock(side_effect=AssertionError("Should use fresh shared file"))
+
+    svc = DonationMonitorService(db=db, client=client)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", country_id), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        inserted_first = await svc.sync_transactions()
+        inserted_second = await svc.sync_transactions()
+
+    assert inserted_first == 1
+    assert inserted_second == 0  # idempotent!
+
+    start_utc, end_utc = get_local_day_bounds(date(2026, 12, 22), "Europe/Kyiv")
+    rows = db.aggregate_donations(country_id, start_utc, end_utc)
+    by_user = {r["username"]: r["total"] for r in rows}
+    assert by_user["Luc1fer"] == Decimal("25")
+    assert by_user["Other"] == Decimal("250")

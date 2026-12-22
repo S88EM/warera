@@ -195,7 +195,15 @@ class DonationMonitorService:
             logger.warning("Unexpected mu.getById response for %s: %s", self.mu_id, type(mu).__name__)
             return self._roster
 
-        raw_members = mu.get("members") or []
+        raw_members = list(mu.get("members") or [])
+        for role_key in ("owner", "commander", "leader"):
+            rv = mu.get(role_key)
+            if rv:
+                raw_members.append(rv)
+        for list_key in ("officers", "roles"):
+            lv = mu.get(list_key)
+            if isinstance(lv, list):
+                raw_members.extend(lv)
         new_roster: Dict[str, str] = {}
         for entry in raw_members:
             if isinstance(entry, str) and entry.strip():
@@ -344,6 +352,9 @@ class DonationMonitorService:
             boot_dt = _parse_utc_timestamp(boot_raw) if boot_raw else None
 
             to_insert: List[DonationRecord] = []
+            matched_count = 0
+            already_stored = 0
+            skipped_synthetic = 0
             for raw_tx in items:
                 rec = parse_country_donation(
                     raw_tx=raw_tx,
@@ -353,11 +364,16 @@ class DonationMonitorService:
                 )
                 if rec is None:
                     continue
+                matched_count += 1
+                if self.db.has_transaction(rec.transaction_id):
+                    already_stored += 1
+                    continue
                 if (
                     boot_dt is not None
                     and rec.donated_at_utc >= boot_dt
-                    and self.db.has_synthetic_delta_for_user_after(rec.user_id, boot_dt)
+                    and self.db.has_matching_synthetic_delta(rec.user_id, rec.amount, rec.donated_at_utc)
                 ):
+                    skipped_synthetic += 1
                     continue
                 if not rec.username_snapshot and rec.user_id in roster:
                     rec = DonationRecord(
@@ -375,7 +391,15 @@ class DonationMonitorService:
                 to_insert.append(rec)
 
             inserted = self.db.insert_donations(to_insert) if to_insert else 0
-            if items and not to_insert:
+            logger.info(
+                "Shared donations sync: read=%d matched=%d already_stored=%d skipped_synthetic=%d inserted=%d",
+                len(items),
+                matched_count,
+                already_stored,
+                skipped_synthetic,
+                inserted,
+            )
+            if items and matched_count == 0:
                 sample = items[0] if isinstance(items[0], dict) else {}
                 logger.info(
                     "Shared donations file had %d items but 0 matched MU; sample_keys=%s sample_fields=%s",

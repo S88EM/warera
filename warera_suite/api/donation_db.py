@@ -132,6 +132,39 @@ class DonationDB:
             ).fetchone()
             return row is not None
 
+    def has_matching_synthetic_delta(
+        self,
+        user_id: str,
+        amount: Decimal,
+        around_utc: datetime,
+        tolerance_minutes: int = 30,
+    ) -> bool:
+        """True iff a synthetic `don_*` row for `user_id` matches `amount` within ±`tolerance_minutes` of `around_utc`."""
+        from datetime import timedelta
+
+        ref_utc = around_utc.astimezone(timezone.utc) if around_utc.tzinfo else around_utc.replace(tzinfo=timezone.utc)
+        low_iso = self._to_utc_iso(ref_utc - timedelta(minutes=tolerance_minutes))
+        high_iso = self._to_utc_iso(ref_utc + timedelta(minutes=tolerance_minutes))
+        target_amt = Decimal(str(amount))
+        with closing(self._get_conn()) as conn:
+            rows = conn.execute(
+                """
+                SELECT amount FROM country_donations
+                WHERE user_id = ?
+                  AND transaction_id LIKE 'don\\_%' ESCAPE '\\'
+                  AND donated_at_utc >= ?
+                  AND donated_at_utc <= ?
+                """,
+                (str(user_id), low_iso, high_iso),
+            ).fetchall()
+        for row in rows:
+            try:
+                if Decimal(str(row["amount"])) == target_amt:
+                    return True
+            except Exception:
+                continue
+        return False
+
     def update_username_snapshots(self, user_map: Dict[str, str]) -> None:
         """Updates stored `username_snapshot` for existing records when the MU roster refreshes."""
         if not user_map:
