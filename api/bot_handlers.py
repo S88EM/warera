@@ -182,54 +182,6 @@ async def handle_callback_query(bot: Any, cb: dict):
             await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
         return
 
-    elif data.startswith("auction_won_"):
-        if not (bot.subscribers_db.is_contract_officer(chat_id) or bot.subscribers_db.is_admin(chat_id)):
-            await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
-            return
-        battle_id = data.replace("auction_won_", "", 1)
-        bot.subscribers_db.set_contract_paused(True, battle_id=battle_id)
-        try:
-            from battle_sniper_worker import get_sniper_worker
-            w = get_sniper_worker()
-            w.contract_scheduler_state = "OFF"
-            w.priority_orders = []
-        except Exception:
-            pass
-        from datetime import datetime
-        raw_uname = from_user.get("username")
-        officer_disp = f"@{raw_uname}" if raw_uname else (from_user.get("first_name") or chat_id)
-        time_str = datetime.now().strftime("%H:%M")
-        await bot.answer_callback(cb_id, "🏆 Аукціони зупинено! Відновляться після бою або вручну.")
-        if msg_id:
-            orig_text = message.get("text") or ""
-            if "🏆 Контракт взято:" not in orig_text:
-                updated_text = f"{orig_text}\n\n🏆 <b>Контракт взято:</b> {officer_disp} о {time_str} — пуші аукціонів зупинено"
-            else:
-                updated_text = orig_text
-            old_kb = (message.get("reply_markup") or {}).get("inline_keyboard") or []
-            url_rows = [row for row in old_kb if any("url" in btn for btn in row)]
-            url_rows.append([{"text": "▶️ Відновити аукціони", "callback_data": "auction_resume"}])
-            await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
-        return
-
-    elif data == "auction_resume":
-        if not (bot.subscribers_db.is_contract_officer(chat_id) or bot.subscribers_db.is_admin(chat_id)):
-            await bot.answer_callback(cb_id, "⛔ Доступно лише офіцерам контрактів")
-            return
-        bot.subscribers_db.set_contract_paused(False)
-        from datetime import datetime
-        raw_uname = from_user.get("username")
-        officer_disp = f"@{raw_uname}" if raw_uname else (from_user.get("first_name") or chat_id)
-        time_str = datetime.now().strftime("%H:%M")
-        await bot.answer_callback(cb_id, "▶️ Моніторинг аукціонів відновлено!")
-        if msg_id:
-            orig_text = message.get("text") or ""
-            updated_text = f"{orig_text}\n▶️ <b>Аукціони відновлено:</b> {officer_disp} о {time_str}"
-            old_kb = (message.get("reply_markup") or {}).get("inline_keyboard") or []
-            url_rows = [row for row in old_kb if any("url" in btn for btn in row)]
-            await bot.edit_message(chat_id, msg_id, updated_text, {"inline_keyboard": url_rows})
-        return
-
     elif data == "menu_auctions":
         if not bot.subscribers_db.is_admin(chat_id):
             await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
@@ -650,6 +602,9 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "contract_unfocus":
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
+            return
         bot.subscribers_db.clear_user_contract_battles(chat_id)
         await bot.answer_callback(cb_id, "🗑 Всі контракти-фокуси знято")
         if msg_id:
@@ -662,6 +617,9 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data.startswith("contract_unfocus_one_"):
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
+            return
         bid = data.replace("contract_unfocus_one_", "")
         bot.subscribers_db.remove_user_contract_battle(chat_id, bid)
         await bot.answer_callback(cb_id, "❌ Битву прибрано з контрактів")
@@ -675,6 +633,9 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "menu_contract_focus_select" or data.startswith("cfocus_page_"):
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
+            return
         page = 0
         if data.startswith("cfocus_page_"):
             try:
@@ -697,6 +658,9 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data.startswith("cfocus_select_side_"):
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
+            return
         bid = data.replace("cfocus_select_side_", "")
         await bot.answer_callback(cb_id, "Оберіть сторону")
         analyzer = get_shared_battle_analyzer()
@@ -712,6 +676,9 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data.startswith("cfocus_set_"):
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
+            return
         parts = data.replace("cfocus_set_", "").rsplit("_", 1)
         if len(parts) == 2:
             bid, side = parts

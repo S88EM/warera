@@ -96,7 +96,6 @@ def main():
         enable_market=True,
         enable_sniper=True,
         enable_clan_tracker=True,
-        enable_market_bot=True,
         enable_sniper_bot=True,
         enable_web=start_web,
         web_host=args.host,

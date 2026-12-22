@@ -32,7 +32,7 @@ from donation_formatter import (
     format_weekly_report,
     split_telegram_message,
 )
-from subscribers_db import SubscribersDB
+from subscribers_db import SubscribersDB, get_shared_subscribers_db
 from warera_client import WarEraClient
 
 logger = logging.getLogger("WarEraDonationMonitor")
@@ -111,7 +111,7 @@ class DonationMonitorService:
         self.client = client or WarEraClient(
             base_url=getattr(config, "DONATION_API_BASE_URL", None) or None
         )
-        self.subscribers_db = subscribers_db or SubscribersDB()
+        self.subscribers_db = subscribers_db or get_shared_subscribers_db()
         self.is_running = False
         self._http_client: Optional[httpx.AsyncClient] = None
         self._roster: Dict[str, str] = {}
@@ -587,7 +587,7 @@ class DonationMonitorService:
             self._last_pre_sync_date = local_date
             await self.sync_transactions(force_roster=True)
 
-        # 3. Daily report at 23:59:00+
+        # 3. Daily report at 23:59:00+ (plus bounded morning catch-up before 12:00 if missed)
         if local_now.hour == 23 and local_now.minute == 59:
             daily_key = f"daily:{local_date.isoformat()}"
             if not self.db.is_report_sent(daily_key):
@@ -608,6 +608,27 @@ class DonationMonitorService:
                     chat_id, thread_id = self.resolve_report_target()
                     if chat_id:
                         weekly_text = self.build_weekly_report(local_date)
+                        if await self.send_telegram_report(chat_id, weekly_text, message_thread_id=thread_id):
+                            self.db.mark_report_sent(weekly_key)
+        elif local_now.hour < 12:
+            yesterday = local_date - timedelta(days=1)
+            daily_key = f"daily:{yesterday.isoformat()}"
+            need_daily = not self.db.is_report_sent(daily_key)
+            need_weekly = False
+            weekly_key = ""
+            if yesterday.weekday() == 6:
+                iso_year, iso_week, _ = yesterday.isocalendar()
+                weekly_key = f"weekly:{iso_year}-W{iso_week:02d}"
+                need_weekly = not self.db.is_report_sent(weekly_key)
+            if need_daily or need_weekly:
+                chat_id, thread_id = self.resolve_report_target()
+                if chat_id:
+                    if need_daily:
+                        report_text = self.build_daily_report(yesterday)
+                        if await self.send_telegram_report(chat_id, report_text, message_thread_id=thread_id):
+                            self.db.mark_report_sent(daily_key)
+                    if need_weekly:
+                        weekly_text = self.build_weekly_report(yesterday)
                         if await self.send_telegram_report(chat_id, weekly_text, message_thread_id=thread_id):
                             self.db.mark_report_sent(weekly_key)
 

@@ -5,35 +5,51 @@ Sends push notifications to all subscribed users via Telegram Bot without collid
 """
 
 import asyncio
+from datetime import datetime, timezone, timedelta
+import json
 import logging
+import os
+from pathlib import Path
 import time
 from typing import Optional, Set, Dict, Any, List
 import httpx
 
 import config
 from battle_analyzer import get_shared_battle_analyzer, WarEraBattleAnalyzer
-from subscribers_db import SubscribersDB
+from data_manager import get_data_file
+from subscribers_db import SubscribersDB, get_shared_subscribers_db
+
+try:
+    from zoneinfo import ZoneInfo
+    _KYIV_TZ = ZoneInfo("Europe/Kyiv")
+except Exception:
+    _KYIV_TZ = timezone(timedelta(hours=2))
 
 logger = logging.getLogger("WarEraBattleSniperWorker")
 
+
+def _now_kyiv() -> datetime:
+    return datetime.now(_KYIV_TZ)
+
+
 class BattleSniperWorker:
-    def __init__(self, check_interval: int = 50):
+    def __init__(self, check_interval: int = 50, dedup_path: Optional[str] = None):
         self.check_interval = check_interval
         self.is_running = False
         self.is_paused = False
-        self.subscribers_db = SubscribersDB()
+        self.subscribers_db = get_shared_subscribers_db()
         self.analyzer = get_shared_battle_analyzer()
         self.max_damage = getattr(config, "SNIPER_MAX_DAMAGE", 75000)
-        
-        # Track alerted rounds per user so:
-        # 1. A user is alerted only once per battle round.
-        # 2. If an alert was skipped because damage exceeded personal threshold, and the user
-        #    subsequently raises their threshold, they can still receive it while in the sniper window.
+
+        # Persistent dedup ledger to avoid duplicate alerts across restarts
+        self._dedup_path = Path(dedup_path) if dedup_path else get_data_file("battle_sniper_dedup.json")
+        self._dedup_ttl_seconds = 36 * 3600
         self.alerted_user_rounds: Set[str] = set()
         self.alerted_user_contracts: Set[str] = set()
         self.alerted_group_bounties: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
         self.alerted_won_contracts: Set[str] = set()
+        self._missing_battle_cycles: Dict[str, int] = {}
         self.base_tick_seconds: int = 10
         self.tick_count: int = 0
         self.contract_scheduler_state: str = "OFF"
@@ -45,6 +61,54 @@ class BattleSniperWorker:
         self.total_alerts_sent = 0
         self.last_check_time: Optional[str] = None
         self._http_client: Optional[httpx.AsyncClient] = None
+        self._load_dedup_state()
+
+    def _load_dedup_state(self) -> None:
+        if not self._dedup_path.exists():
+            return
+        try:
+            data = json.loads(self._dedup_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return
+            self._last_pill_check_hour = data.get("last_pill_check_hour")
+            for attr in (
+                "alerted_user_rounds",
+                "alerted_user_contracts",
+                "alerted_group_bounties",
+                "alerted_user_auctions",
+                "alerted_won_contracts",
+            ):
+                vals = data.get(attr, [])
+                if isinstance(vals, list):
+                    setattr(self, attr, {str(v) for v in vals if v})
+        except Exception as e:
+            logger.debug(f"Failed to load sniper dedup state: {e}")
+
+    def _save_dedup_state(self) -> None:
+        try:
+            self._dedup_path.parent.mkdir(parents=True, exist_ok=True)
+            # Bound each set to avoid unbounded JSON growth
+            def _trim(items: Set[str], limit: int = 500) -> List[str]:
+                lst = sorted(items)
+                return lst[-limit:] if len(lst) > limit else lst
+
+            payload = {
+                "updated_at": time.time(),
+                "last_pill_check_hour": self._last_pill_check_hour,
+                "alerted_user_rounds": _trim(self.alerted_user_rounds),
+                "alerted_user_contracts": _trim(self.alerted_user_contracts),
+                "alerted_group_bounties": _trim(self.alerted_group_bounties),
+                "alerted_user_auctions": _trim(self.alerted_user_auctions),
+                "alerted_won_contracts": _trim(self.alerted_won_contracts),
+            }
+            tmp_path = self._dedup_path.with_name(f".{self._dedup_path.name}.{os.getpid()}.tmp")
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self._dedup_path)
+        except Exception as e:
+            logger.debug(f"Failed to save sniper dedup state: {e}")
 
     async def get_client(self) -> httpx.AsyncClient:
         if self._http_client is None or self._http_client.is_closed:
@@ -228,15 +292,15 @@ class BattleSniperWorker:
         return bd["total"] if bd is not None else None
 
     async def _check_pill_regen_overflow(self):
-        """Hourly check at XX:55 for HP and Hunger regen overflow under active pill (no debuff)."""
-        from datetime import datetime
-        now = datetime.now()
+        """Hourly check at XX:55 (Europe/Kyiv) for HP and Hunger regen overflow under active pill (no debuff)."""
+        now = _now_kyiv()
         if now.minute < 55:
             return
         hour_key = now.strftime("%Y-%m-%d_%H")
         if self._last_pill_check_hour == hour_key:
             return
         self._last_pill_check_hour = hour_key
+        self._save_dedup_state()
 
         subs = self.subscribers_db.get_pill_regen_subscribers()
         if not subs:
@@ -487,57 +551,92 @@ class BattleSniperWorker:
             logger.error(f"Error fetching battles intel: {e}")
             return
 
-        # 0. Check focused battles (bounty & contracts) for completion / ending immediately
+        # 0. Guard cleanup against failed/degraded API responses & use 2-cycle grace delay
+        fetch_ok = getattr(self.analyzer, "last_fetch_ok", True)
         active_battle_ids = {
             b.get("battleId")
             for b in battles
             if b.get("battleId") and b.get("timing", {}).get("status") != "finished"
         }
 
-        async def _cleanup_finished_list(users_map: Dict[str, List[Dict[str, str]]], remove_fn, label: str, menu_cb: str):
-            for cid, items in list(users_map.items()):
-                for f_info in items:
-                    b_id = f_info.get("battle_id")
-                    b_name = f_info.get("battle_name") or "Битва"
-                    if b_id and b_id not in active_battle_ids:
-                        logger.info(f"🏁 Battle {b_id} ({b_name}) finished! Auto-clearing {label} focus for user {cid}")
-                        remove_fn(cid, b_id)
-                        reset_text = (
-                            f"🏁 <b>Битва завершилась!</b>\n\n"
-                            f"Битва <b>{b_name}</b> підійшла до кінця.\n"
-                            f"🎯 <b>Фокус ({label}) автоматично знято.</b>"
-                        )
-                        try:
-                            await self.send_telegram_alert(
-                                cid,
-                                reset_text,
-                                "https://app.warera.io/battles",
-                                btn_text="⚔️ Список активних битв ↗",
-                                reply_markup={
-                                    "inline_keyboard": [
-                                        [{"text": f"📋 Меню {label}", "callback_data": menu_cb}],
-                                        [{"text": "⚔️ Список активних битв ↗", "url": "https://app.warera.io/battles"}]
-                                    ]
-                                }
+        if not battles and not fetch_ok:
+            logger.warning("Skipping focus/contract cleanup: battle intel fetch failed or degraded.")
+        else:
+            # Reset miss counters for battles currently visible as active
+            for bid in active_battle_ids:
+                self._missing_battle_cycles.pop(str(bid), None)
+
+            missing_grace_cycles = 2
+            confirmed_finished_ids: Set[str] = set()
+
+            def _mark_missing_and_check(b_id: str) -> bool:
+                key = str(b_id)
+                if key in active_battle_ids:
+                    self._missing_battle_cycles.pop(key, None)
+                    return False
+                if key in confirmed_finished_ids:
+                    return True
+                misses = self._missing_battle_cycles.get(key, 0) + 1
+                self._missing_battle_cycles[key] = misses
+                if misses >= missing_grace_cycles:
+                    confirmed_finished_ids.add(key)
+                    return True
+                return False
+
+            users_with_focus = self.subscribers_db.get_users_with_focused_battles()
+            users_with_contracts = self.subscribers_db.get_users_with_contract_battles()
+            tracked_focus_ids = {
+                str(f.get("battle_id"))
+                for items in list(users_with_focus.values()) + list(users_with_contracts.values())
+                for f in items
+                if f.get("battle_id")
+            }
+            for tid in tracked_focus_ids:
+                _mark_missing_and_check(tid)
+
+            async def _cleanup_finished_list(users_map: Dict[str, List[Dict[str, str]]], remove_fn, label: str, menu_cb: str):
+                for cid, items in list(users_map.items()):
+                    for f_info in items:
+                        b_id = f_info.get("battle_id")
+                        b_name = f_info.get("battle_name") or "Битва"
+                        if b_id and str(b_id) in confirmed_finished_ids:
+                            logger.info(f"🏁 Battle {b_id} ({b_name}) finished! Auto-clearing {label} focus for user {cid}")
+                            remove_fn(cid, b_id)
+                            reset_text = (
+                                f"🏁 <b>Битва завершилась!</b>\n\n"
+                                f"Битва <b>{b_name}</b> завершилася.\n"
+                                f"🎯 <b>Фокус ({label}) автоматично знято.</b>"
                             )
-                            await asyncio.sleep(0.05)
-                        except Exception as e:
-                            logger.error(f"Failed to notify {cid} about finished {label} battle: {e}")
+                            try:
+                                await self.send_telegram_alert(
+                                    cid,
+                                    reset_text,
+                                    "https://app.warera.io/battles",
+                                    btn_text="⚔️ Список активних битв ↗",
+                                    reply_markup={
+                                        "inline_keyboard": [
+                                            [{"text": f"📋 Меню {label}", "callback_data": menu_cb}],
+                                            [{"text": "⚔️ Список активних битв ↗", "url": "https://app.warera.io/battles"}]
+                                        ]
+                                    }
+                                )
+                                await asyncio.sleep(0.05)
+                            except Exception as e:
+                                logger.error(f"Failed to notify {cid} about finished {label} battle: {e}")
 
-        users_with_focus = self.subscribers_db.get_users_with_focused_battles()
-        if users_with_focus:
-            await _cleanup_finished_list(users_with_focus, self.subscribers_db.remove_user_focused_battle, "Баунті", "menu_bounties")
+            if users_with_focus:
+                await _cleanup_finished_list(users_with_focus, self.subscribers_db.remove_user_focused_battle, "Баунті", "menu_bounties")
 
-        users_with_contracts = self.subscribers_db.get_users_with_contract_battles()
-        if users_with_contracts:
-            await _cleanup_finished_list(users_with_contracts, self.subscribers_db.remove_user_contract_battle, "Контракти", "menu_auctions")
+            if users_with_contracts:
+                await _cleanup_finished_list(users_with_contracts, self.subscribers_db.remove_user_contract_battle, "Контракти", "menu_auctions")
 
-        active_battle_ids = {
-            b.get("battleId") for b in battles
-            if b.get("battleId") and b.get("timing", {}).get("status") != "finished"
-        }
-        self.subscribers_db.cleanup_ignored_battles(active_battle_ids)
-        self.subscribers_db.cleanup_contract_pause(active_battle_ids)
+            # Clean up confirmed finished IDs from miss tracker
+            for fid in confirmed_finished_ids:
+                self._missing_battle_cycles.pop(fid, None)
+
+            if active_battle_ids or fetch_ok:
+                self.subscribers_db.cleanup_ignored_battles(active_battle_ids)
+                self.subscribers_db.cleanup_contract_pause(active_battle_ids)
 
         # Find all battles in the sniper window with purple drops (round or battle level)
         sniper_candidates = []
@@ -952,8 +1051,10 @@ class BattleSniperWorker:
                 self.contract_scheduler_state = "OFF"
                 self.priority_orders = []
                 await self._broadcast_contract_won(shared_c)
+                self._save_dedup_state()
                 return
             await self._process_contract_auctions()
+        self._save_dedup_state()
 
     async def start(self):
         """Main loop of the background sniper worker (10s base tick)."""

@@ -154,6 +154,7 @@ def poll_donations_once(
     cursor: Optional[str] = None
     tx_filter_variants = [{"transactionType": "donation"}, {}]
 
+    any_got_200 = False
     for extra_filter in tx_filter_variants:
         collected = []
         cursor = None
@@ -171,6 +172,7 @@ def poll_donations_once(
                 logger.warning(f"HTTP {resp.status_code} from {tx_api_url}: {resp.text[:200]}")
                 break
             got_200 = True
+            any_got_200 = True
             raw_json = resp.json()
             data = raw_json.get("result", {}).get("data", {}) if isinstance(raw_json, dict) else {}
             if isinstance(data, dict) and "json" in data:
@@ -202,6 +204,10 @@ def poll_donations_once(
 
         if got_200 and collected:
             break
+
+    if not any_got_200:
+        logger.warning(f"Skipping write to {output_path}: no successful HTTP 200 response from {tx_api_url}.")
+        return 0
 
     write_shared_donations(output_path, country_id, collected)
     if collected and isinstance(collected[0], dict):

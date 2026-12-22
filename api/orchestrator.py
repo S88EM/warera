@@ -28,7 +28,6 @@ class TaskOrchestrator:
         enable_market: bool = True,
         enable_sniper: bool = True,
         enable_clan_tracker: bool = True,
-        enable_market_bot: bool = False,
         enable_sniper_bot: bool = True,
         enable_web: bool = True,
         web_host: str = "0.0.0.0",
@@ -37,7 +36,6 @@ class TaskOrchestrator:
         self.enable_market = enable_market
         self.enable_sniper = enable_sniper
         self.enable_clan_tracker = enable_clan_tracker
-        self.enable_market_bot = enable_market_bot
         self.enable_sniper_bot = enable_sniper_bot
         self.enable_web = enable_web
         self.web_host = web_host
@@ -48,7 +46,6 @@ class TaskOrchestrator:
         self.sniper_worker = None
         self.clan_tracker = None
         self.donation_monitor = None
-        self.market_bot = None
         self.sniper_bot = None
         self.web_runner = None
         self.tasks: List[asyncio.Task] = []
@@ -80,12 +77,6 @@ class TaskOrchestrator:
                 self.donation_monitor.stop()
             except Exception as e:
                 logger.debug(f"Error stopping donation_monitor: {e}")
-
-        if self.market_bot:
-            try:
-                self.market_bot.stop_polling()
-            except Exception as e:
-                logger.debug(f"Error stopping market_bot: {e}")
 
         if self.sniper_bot:
             try:
@@ -132,21 +123,11 @@ class TaskOrchestrator:
             except Exception as e:
                 console.print(f"[yellow]⚠️ Не вдалося запустити веб-дашборд: {e}[/yellow]")
 
-        # 3. Market Scanner Task
+        # 3. Market Price Cache Feeder Task
         if self.enable_market and self.market_app:
-            # Market scanner starts its own DB sync and internal loop; bots are orchestrated here
-            market_coro = self.market_app.start(start_web=False, start_telegram_bot=False)
+            market_coro = self.market_app.start(start_web=False)
             self.tasks.append(asyncio.create_task(market_coro, name="market_scanner"))
-            console.print("[green]✓ Сервіс сканування ринку спорядження активовано.[/green]")
-
-        # 3b. Private Market Telegram Bot (for owner)
-        if self.enable_market_bot and self.market_app and getattr(self.market_app, "tg_bot", None):
-            try:
-                self.market_bot = self.market_app.tg_bot
-                self.tasks.append(asyncio.create_task(self.market_bot.start_polling(), name="market_bot"))
-                console.print("[green]✓ Приватний ринковий Telegram-бот активовано.[/green]")
-            except Exception as e:
-                console.print(f"[yellow]⚠️ Не вдалося запустити Market Telegram Bot: {e}[/yellow]")
+            console.print("[green]✓ Сервіс кешування цін спорядження активовано.[/green]")
 
         # 4. Battle Sniper Worker (Purple Drop Monitoring)
         if self.enable_sniper:
@@ -191,10 +172,52 @@ class TaskOrchestrator:
 
         console.print("=" * 65 + "\n")
 
-        # Keep running until cancelled or stopped
+        # Keep running until cancelled or stopped, supervising background tasks
+        task_factories = {
+            "market_scanner": (lambda: self.market_app.start(start_web=False)) if self.market_app else None,
+            "battle_sniper": (lambda: self.sniper_worker.start()) if self.sniper_worker else None,
+            "clan_tracker": (lambda: self.clan_tracker.start()) if self.clan_tracker else None,
+            "sniper_bot": (lambda: self.sniper_bot.start_polling()) if self.sniper_bot else None,
+            "donation_monitor": (lambda: self.donation_monitor.start()) if self.donation_monitor else None,
+        }
+        restart_counts: Dict[str, int] = {}
+        restart_after: Dict[str, float] = {}
+        max_restarts = 5
+
         try:
+            loop_time = asyncio.get_running_loop().time
             while self.running:
                 await asyncio.sleep(1)
+                if not self.running:
+                    break
+                now_mono = loop_time()
+                for idx, task in enumerate(list(self.tasks)):
+                    t_name = task.get_name()
+                    if not task.done() or task.cancelled():
+                        continue
+                    exc = task.exception()
+                    if exc is None:
+                        continue
+                    count = restart_counts.get(t_name, 0)
+                    logger.error(
+                        "Background task '%s' crashed (restart %d/%d): %s",
+                        t_name,
+                        count,
+                        max_restarts,
+                        exc,
+                        exc_info=(type(exc), exc, exc.__traceback__),
+                    )
+                    factory = task_factories.get(t_name)
+                    if factory is None or count >= max_restarts:
+                        continue
+                    ready_at = restart_after.get(t_name, 0.0)
+                    if now_mono < ready_at:
+                        continue
+                    backoff = min(60.0, 2.0 * (2 ** count))
+                    restart_counts[t_name] = count + 1
+                    restart_after[t_name] = now_mono + backoff
+                    logger.warning("Restarting crashed task '%s' (attempt %d/%d, next backoff %.0fs).", t_name, count + 1, max_restarts, backoff)
+                    self.tasks[idx] = asyncio.create_task(factory(), name=t_name)
         except (asyncio.CancelledError, KeyboardInterrupt):
             pass
         finally:

@@ -7,7 +7,6 @@ from typing import Dict, Any, Optional, Tuple
 
 MAX_BASE_SKILL_LEVEL = 50
 MAX_CHARACTER_LEVEL = 70
-MAX_MASTERY_POINTS = MAX_CHARACTER_LEVEL - MAX_BASE_SKILL_LEVEL  # 20
 # Simulation delta per MP when manually overriding mastery in the calculator:
 # +2 MP ~ +25 base attack (+1 Attack mastery level), smooth for +1 MP increments.
 MASTERY_SIM_ATK_PER_POINT = 12.5

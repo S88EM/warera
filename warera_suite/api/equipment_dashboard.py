@@ -42,16 +42,25 @@ def set_app_instance(app: Any, loop: Optional[asyncio.AbstractEventLoop] = None)
     _app_instance = app
 
 
-# Load HTML template from api/templates/market.html
-DASHBOARD_HTML = get_template("market.html")
+_TRUSTED_INGRESS_IPS = {"127.0.0.1", "::1", "172.30.32.2"}
+_live_price_refresh_lock: Optional[asyncio.Lock] = None
+
+
+def _get_live_price_refresh_lock() -> asyncio.Lock:
+    global _live_price_refresh_lock
+    if _live_price_refresh_lock is None:
+        _live_price_refresh_lock = asyncio.Lock()
+    return _live_price_refresh_lock
 
 
 def is_client_ingress(request: web.Request) -> bool:
-    return bool(
-        request.headers.get("X-Ingress-Path")
-        or "hassio_ingress" in request.path
-        or "ingress_session" in (request.headers.get("Cookie") or "")
-    )
+    """Trust Home Assistant Ingress headers only from loopback / HA Supervisor peer IPs."""
+    remote = (getattr(request, "remote", None) or "").strip()
+    extra_trusted = getattr(config, "TRUSTED_INGRESS_IPS", ()) or ()
+    trusted = _TRUSTED_INGRESS_IPS | {str(ip).strip() for ip in extra_trusted if ip}
+    if remote not in trusted:
+        return False
+    return bool(request.headers.get("X-Ingress-Path"))
 
 
 def is_client_clan_domain(request: web.Request) -> bool:
@@ -200,11 +209,12 @@ async def _refresh_live_gear_prices(client: Any, opt_result: Dict[str, Any], opt
         return
 
     keys = list(unique_queries.keys())
-    tasks = [
-        client.get_equipment_offers(code, limit=1, min_skills=unique_queries[(s_type, code, roll_q)], allow_on_demand=True)
-        for (s_type, code, roll_q) in keys
-    ]
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    async with _get_live_price_refresh_lock():
+        tasks = [
+            client.get_equipment_offers(code, limit=1, min_skills=unique_queries[(s_type, code, roll_q)], allow_on_demand=True)
+            for (s_type, code, roll_q) in keys
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
 
     live_prices: Dict[tuple, float] = {}
     fetched_offers_by_item: Dict[str, List[Dict[str, Any]]] = {}
@@ -515,39 +525,12 @@ async def handle_status(request: web.Request) -> web.Response:
             "running": False,
             "paused": True,
             "scan_interval": config.EQUIPMENT_SCAN_INTERVAL,
-            "pricing_mode": config.PRICING_MODE,
-            "cycles": 0,
-            "total_alerts": 0,
-            "active_deals_count": 0,
-            "history_deals_count": 0,
-            "best_discount": 0.0,
-            "best_deal_item": "--",
+            "cycle_count": 0,
             "last_scan_time": "--:--:--",
             "active_qualities": config.EQUIPMENT_QUALITIES,
             "monitored_items_count": len(config.EQUIPMENT_TO_MONITOR),
-            "min_discount": config.EQUIPMENT_MIN_DISCOUNT,
-            "god_roll_threshold": config.EQUIPMENT_GOD_ROLL_THRESHOLD,
         }
     return web.json_response(status)
-
-
-async def handle_deals(request: web.Request) -> web.Response:
-    if is_client_clan_domain(request):
-        raise web.HTTPFound(location="./")
-
-    deals = _app_instance.get_deals() if _app_instance else []
-    return web.json_response({"status": "ok", "deals": deals, "count": len(deals)})
-
-
-async def handle_market(request: web.Request) -> web.Response:
-    if is_client_clan_domain(request):
-        raise web.HTTPFound(location="./")
-
-    item_code = request.query.get("item", "boots4")
-    offers = []
-    if _app_instance:
-        offers = _app_instance.get_market_offers(item_code)
-    return web.json_response({"status": "ok", "item": item_code, "offers": offers})
 
 
 async def handle_scan(request: web.Request) -> web.Response:
@@ -586,19 +569,9 @@ async def handle_control(request: web.Request) -> web.Response:
     elif action == "set_interval":
         sec = int(body.get("interval", 1))
         _app_instance.set_scan_interval(sec)
-    elif action == "set_mode":
-        mode = str(body.get("mode", "live"))
-        _app_instance.set_pricing_mode(mode)
     elif action == "toggle_quality":
         q = str(body.get("quality", "mythic"))
         _app_instance.toggle_quality(q)
-    elif action == "set_thresholds":
-        if "min_discount" in body:
-            _app_instance.set_min_discount_pct(float(body["min_discount"]))
-        if "god_roll" in body:
-            _app_instance.set_god_roll_threshold(float(body["god_roll"]))
-    elif action == "clear_deals":
-        _app_instance.clear_deals()
 
     return web.json_response({
         "status": "ok",
@@ -609,36 +582,19 @@ async def handle_control(request: web.Request) -> web.Response:
 
 async def handle_html_views(request: web.Request) -> web.Response:
     path = request.path.rstrip("/")
-    is_clan_domain = is_client_clan_domain(request)
-    is_ingress = is_client_ingress(request)
 
-    # 1. Clan Standalone View
-    is_root_path = path in ("", "/")
-    should_serve_clan = (
-        path.endswith("/clan")
-        or path.endswith("/clan.html")
-        or (is_root_path and (is_clan_domain or not is_ingress))
-    )
-    if should_serve_clan:
-        import clan_dashboard
-        return web.Response(text=clan_dashboard.CLAN_DASHBOARD_HTML, content_type="text/html", charset="utf-8")
-
-    # 2. Battle & Purple Sniper Standalone View
+    # 1. Battle & Purple Sniper Standalone View
     if path.endswith("/battles") or path.endswith("/battles.html") or path.endswith("/sniper"):
         import battle_dashboard
         return web.Response(text=battle_dashboard.DASHBOARD_HTML, content_type="text/html", charset="utf-8")
 
-    # 2b. Weekly League Calculator Standalone View
+    # 2. Weekly League Calculator Standalone View
     if path.endswith("/league") or path.endswith("/league.html"):
-        from template_loader import get_template
         return web.Response(text=get_template("league.html"), content_type="text/html", charset="utf-8")
 
-    # 3. Privacy Shield: Clan domain redirected away from private scanner view
-    if is_clan_domain:
-        raise web.HTTPFound(location="./")
-
-    # 4. Default: Market Scanner Owner Dashboard
-    return web.Response(text=DASHBOARD_HTML, content_type="text/html", charset="utf-8")
+    # 3. Default (including "/" and HA Ingress root): Clan HQ Dashboard
+    import clan_dashboard
+    return web.Response(text=clan_dashboard.CLAN_DASHBOARD_HTML, content_type="text/html", charset="utf-8")
 
 
 async def handle_common_js(request: web.Request) -> web.Response:
@@ -670,8 +626,6 @@ def create_app(app_instance: Optional[Any] = None) -> web.Application:
     app.router.add_get(r"/{prefix:.*}api/bounties", handle_contracts)
     app.router.add_get(r"/{prefix:.*}api/auctions", handle_auctions)
     app.router.add_get(r"/{prefix:.*}api/status", handle_status)
-    app.router.add_get(r"/{prefix:.*}api/deals", handle_deals)
-    app.router.add_get(r"/{prefix:.*}api/market", handle_market)
 
     app.router.add_post(r"/{prefix:.*}api/scan", handle_scan)
     app.router.add_post(r"/{prefix:.*}api/control", handle_control)

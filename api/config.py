@@ -43,7 +43,7 @@ def is_proxy_market_only() -> bool:
 
 
 def get_api_proxy() -> Optional[str]:
-    """Proxy for official API (get_client / sync_history). None when proxy_market_only is enabled."""
+    """Proxy for official API (get_client). None when proxy_market_only is enabled."""
     if is_proxy_market_only():
         return None
     return get_warera_proxy()
@@ -62,7 +62,7 @@ WARERA_EQUIPMENT_API_URL: str = os.getenv("WARERA_EQUIPMENT_API_URL", "https://a
 
 # Equipment scanner settings
 ENABLE_EQUIPMENT_SCANNER: bool = os.getenv("ENABLE_EQUIPMENT_SCANNER", "true").lower() in ("true", "1", "yes")
-EQUIPMENT_SCAN_INTERVAL: int = int(os.getenv("EQUIPMENT_SCAN_INTERVAL", "1"))
+EQUIPMENT_SCAN_INTERVAL: int = int(os.getenv("EQUIPMENT_SCAN_INTERVAL", "30"))
 
 
 def is_equipment_scanner_enabled() -> bool:
@@ -77,9 +77,6 @@ EQUIPMENT_GOD_ROLL_THRESHOLD: float = float(os.getenv("EQUIPMENT_GOD_ROLL_THRESH
 WEB_DASHBOARD_HOST: str = os.getenv("WEB_DASHBOARD_HOST", "0.0.0.0")
 WEB_DASHBOARD_PORT: int = int(os.getenv("WEB_DASHBOARD_PORT", "8080"))
 ENABLE_WEB_DASHBOARD: bool = os.getenv("ENABLE_WEB_DASHBOARD", "true").lower() in ("true", "1", "yes")
-
-# Pricing calculation mode: "live" (open orders) or "history" (3-day transaction history database)
-PRICING_MODE: str = os.getenv("PRICING_MODE", "live").lower()
 
 # Active equipment qualities / rarities to monitor
 DEFAULT_EQUIPMENT_QUALITIES: List[str] = DEFAULT_ACTIVE_QUALITIES
@@ -117,7 +114,6 @@ TELEGRAM_BOT_TOKEN: Optional[str] = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_SNIPER_BOT_TOKEN: Optional[str] = os.getenv("TELEGRAM_SNIPER_BOT_TOKEN", os.getenv("SNIPER_BOT_TOKEN"))
 TELEGRAM_CHAT_ID: Optional[str] = os.getenv("TELEGRAM_CHAT_ID")
 TELEGRAM_CHAT_IDS: List[str] = get_telegram_chat_ids()
-DISCORD_WEBHOOK_URL: Optional[str] = os.getenv("DISCORD_WEBHOOK_URL")
 
 # Battle Purple Sniper thresholds
 SNIPER_MAX_DAMAGE: int = int(os.getenv("SNIPER_MAX_DAMAGE", "75000"))

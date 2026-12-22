@@ -118,10 +118,6 @@ def test_no_production_module_bypasses_equip_client_for_market():
                 f"{py_file.name} must not hardcode api6.warera.io; use WarEraClient.get_equipment_offers()"
             )
 
-    sync_history_text = (API_DIR / "sync_history.py").read_text(encoding="utf-8")
-    assert "proxy=config.get_api_proxy()" in sync_history_text
-    assert "trust_env=False" in sync_history_text
-
 
 def test_ha_addon_proxy_config_warp_and_kill_switch_intact():
     config_yaml = (SUITE_DIR / "config.yaml").read_text(encoding="utf-8")

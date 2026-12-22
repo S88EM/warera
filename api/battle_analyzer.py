@@ -189,9 +189,10 @@ class WarEraBattleAnalyzer:
         self._users_cache = self.client._users_cache
         self._meta_loaded = False
 
-        # In-memory short-lived cache for complete intel report (8 seconds)
+        # In-memory short-lived cache for complete intel report (25 seconds)
         self._cached_intel: Optional[List[Dict[str, Any]]] = None
         self._cached_intel_time: float = 0.0
+        self.last_fetch_ok: bool = True
 
     async def get_client(self) -> httpx.AsyncClient:
         return await self.client.get_client()
@@ -216,13 +217,17 @@ class WarEraBattleAnalyzer:
         all_battles = []
         cursor = None
         seen_ids = set()
-        for _ in range(4):
+        got_valid_response = False
+        for page_idx in range(4):
             payload = {"limit": 100}
             if cursor:
                 payload["cursor"] = cursor
             data = await self._call_trpc("battle.getBattles", payload)
             if not isinstance(data, dict):
+                if page_idx == 0:
+                    self.last_fetch_ok = False
                 break
+            got_valid_response = True
             items = data.get("items", [])
             if not items:
                 break
@@ -244,6 +249,7 @@ class WarEraBattleAnalyzer:
             if not cursor:
                 break
 
+        self.last_fetch_ok = got_valid_response
         return all_battles
 
     def _make_cursor(self, offset: int) -> str:
@@ -433,13 +439,17 @@ class WarEraBattleAnalyzer:
         await self.load_metadata()
         raw_battles = await self.fetch_active_battles()
         if not raw_battles:
-            if self._cached_intel:
-                logger.info("fetch_active_battles empty, reusing existing cached intel")
-                return self._cached_intel
-            # If no cached intel yet, rotate node and retry once
-            self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
-            raw_battles = await self.fetch_active_battles()
-            if not raw_battles and self._cached_intel:
+            if not self.last_fetch_ok:
+                if self._cached_intel:
+                    logger.info("fetch_active_battles failed, reusing existing cached intel")
+                    return self._cached_intel
+                # Rotate node and retry once on upstream failure
+                self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+                raw_battles = await self.fetch_active_battles()
+                if not raw_battles and self._cached_intel:
+                    return self._cached_intel
+            elif self._cached_intel:
+                logger.info("fetch_active_battles returned empty list, reusing existing cached intel")
                 return self._cached_intel
 
         # Prioritize ranking fetch to stay well within WarEra API limits (max 5-8 ranking calls)
@@ -754,7 +764,7 @@ class WarEraBattleAnalyzer:
         battles_by_id = {b.get('battleId'): b for b in battles}
 
         try:
-            data = await self._call_trpc('trpc/mercenaryContractAuction.getActiveAuctions', {'json': None})
+            data = await self._call_trpc('mercenaryContractAuction.getActiveAuctions', {'json': None})
             if not isinstance(data, dict):
                 return []
 

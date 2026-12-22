@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import sys
 import time
 from typing import Dict, Any, List, Optional, Tuple
@@ -54,6 +55,8 @@ class WarEraClient:
         self._client: Optional[httpx.AsyncClient] = None
         self._equip_client: Optional[httpx.AsyncClient] = None
         self._semaphore = asyncio.Semaphore(4)
+        self._equip_semaphore = asyncio.Semaphore(3)
+        self._equip_last_req_ts: float = 0.0
 
         # In-memory shared caches
         self._regions_cache: Dict[str, Dict[str, Any]] = {}
@@ -120,6 +123,13 @@ class WarEraClient:
         if self._equip_client and not self._equip_client.is_closed:
             await self._equip_client.aclose()
 
+    @staticmethod
+    def _normalize_trpc_endpoint(endpoint: str) -> str:
+        clean = (endpoint or "").strip().lstrip("/")
+        while clean.startswith("trpc/"):
+            clean = clean[5:]
+        return clean
+
     async def call_trpc(
         self,
         endpoint: str,
@@ -129,62 +139,98 @@ class WarEraClient:
     ) -> Any:
         """
         Executes a tRPC query with node rotation, automatic failover,
-        and 429 rate limit backoff.
+        and bounded 429 rate limit backoff.
         """
+        clean_endpoint = self._normalize_trpc_endpoint(endpoint)
         client = await self.get_client()
         input_param = "{}" if payload is None else json.dumps(payload, separators=(",", ":"))
         effective_key = key_override or self.api_key
 
+        max_backoff_rounds = 2
         async with self._semaphore:
             # Pacing delay between requests to avoid burst rate limiting
             await asyncio.sleep(0.04)
-            now = time.time()
 
-            for _ in range(len(self.api_hosts)):
-                host = self.api_hosts[self._current_host_idx]
-                if now < self._host_rate_limits.get(host, 0.0):
-                    # Host is currently in cooldown, rotate to next
-                    self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+            for round_idx in range(max_backoff_rounds + 1):
+                now = time.time()
+                attempted = 0
+                all_rate_limited = True
+                earliest_ready: Optional[float] = None
+
+                for _ in range(len(self.api_hosts)):
+                    host = self.api_hosts[self._current_host_idx]
+                    cooldown_until = self._host_rate_limits.get(host, 0.0)
+                    if now < cooldown_until:
+                        if earliest_ready is None or cooldown_until < earliest_ready:
+                            earliest_ready = cooldown_until
+                        self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+                        continue
+
+                    attempted += 1
+                    url = f"{host}/{clean_endpoint}"
+                    headers = {}
+                    if "api2.warera.io" in host and effective_key:
+                        headers["x-api-key"] = effective_key
+                        headers["Authorization"] = f"Bearer {effective_key}"
+                    elif effective_key:
+                        headers["Authorization"] = f"Bearer {effective_key}"
+
+                    try:
+                        if method.upper() == "GET":
+                            r = await client.get(url, params={"input": input_param}, headers=headers)
+                        else:
+                            r = await client.post(url, json=payload or {}, headers=headers)
+
+                        if r.status_code == 200:
+                            data = r.json()
+                            if "result" in data:
+                                return data["result"].get("data")
+                            return data
+
+                        elif r.status_code == 429:
+                            # Cooldown this specific host for 15s and rotate immediately
+                            cooldown_until = time.time() + 15.0
+                            self._host_rate_limits[host] = cooldown_until
+                            if earliest_ready is None or cooldown_until < earliest_ready:
+                                earliest_ready = cooldown_until
+                            self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+                            logger.warning(f"Rate limit 429 on {host}/{clean_endpoint}. Rotating node...")
+                            continue
+
+                        elif r.status_code in (401, 403):
+                            all_rate_limited = False
+                            # Token reject or forbidden on this node, rotate
+                            self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+                            continue
+
+                        else:
+                            all_rate_limited = False
+                            self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+
+                    except Exception as e:
+                        all_rate_limited = False
+                        logger.debug(f"tRPC error on {url}: {e}")
+                        self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+
+                # If every host was on 429 cooldown (either skipped or just hit 429), back off briefly and retry
+                if (attempted == 0 or all_rate_limited) and round_idx < max_backoff_rounds:
+                    wait_cap = min(5.0, (0.5 * (2 ** round_idx)) + random.uniform(0.05, 0.25))
+                    if earliest_ready is not None:
+                        remaining = max(0.1, earliest_ready - time.time())
+                        wait_s = min(remaining, wait_cap)
+                    else:
+                        wait_s = wait_cap
+                    logger.warning(
+                        "All %d tRPC hosts rate-limited for %s; backing off %.2fs (round %d/%d).",
+                        len(self.api_hosts),
+                        clean_endpoint,
+                        wait_s,
+                        round_idx + 1,
+                        max_backoff_rounds,
+                    )
+                    await asyncio.sleep(wait_s)
                     continue
-
-                url = f"{host}/{endpoint}"
-                headers = {}
-                if "api2.warera.io" in host and effective_key:
-                    headers["x-api-key"] = effective_key
-                    headers["Authorization"] = f"Bearer {effective_key}"
-                elif effective_key:
-                    headers["Authorization"] = f"Bearer {effective_key}"
-
-                try:
-                    if method.upper() == "GET":
-                        r = await client.get(url, params={"input": input_param}, headers=headers)
-                    else:
-                        r = await client.post(url, json=payload or {}, headers=headers)
-
-                    if r.status_code == 200:
-                        data = r.json()
-                        if "result" in data:
-                            return data["result"].get("data")
-                        return data
-
-                    elif r.status_code == 429:
-                        # Cooldown this specific host for 15s and rotate immediately
-                        self._host_rate_limits[host] = time.time() + 15.0
-                        self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
-                        logger.warning(f"Rate limit 429 on {host}/{endpoint}. Rotating node...")
-                        continue
-
-                    elif r.status_code in (401, 403):
-                        # Token reject or forbidden on this node, rotate
-                        self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
-                        continue
-
-                    else:
-                        self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
-
-                except Exception as e:
-                    logger.debug(f"tRPC error on {url}: {e}")
-                    self._current_host_idx = (self._current_host_idx + 1) % len(self.api_hosts)
+                break
 
         return None
 
@@ -316,9 +362,59 @@ class WarEraClient:
             if cursor:
                 payload["cursor"] = cursor
 
+            resp = None
+            max_attempts = 3
+            for attempt in range(max_attempts):
+                try:
+                    async with self._equip_semaphore:
+                        elapsed = time.monotonic() - self._equip_last_req_ts
+                        if elapsed < 0.08:
+                            await asyncio.sleep(0.08 - elapsed)
+                        self._equip_last_req_ts = time.monotonic()
+                        resp = await client.post(url, json=payload)
+
+                    status_code = getattr(resp, "status_code", 200)
+                    if status_code == 429 or (isinstance(status_code, int) and 500 <= status_code < 600):
+                        if attempt < max_attempts - 1:
+                            retry_after = 0.0
+                            headers = getattr(resp, "headers", None)
+                            if isinstance(headers, dict) and headers.get("Retry-After"):
+                                try:
+                                    retry_after = min(5.0, float(headers["Retry-After"]))
+                                except ValueError:
+                                    retry_after = 0.0
+                            wait_s = retry_after or min(4.0, (0.4 * (2 ** attempt)) + random.uniform(0.05, 0.2))
+                            logger.warning(
+                                "Equipment market HTTP %s for %s; backing off %.2fs (attempt %d/%d).",
+                                status_code,
+                                item_code,
+                                wait_s,
+                                attempt + 1,
+                                max_attempts,
+                            )
+                            await asyncio.sleep(wait_s)
+                            continue
+                    resp.raise_for_status()
+                    break
+                except Exception as e:
+                    if attempt < max_attempts - 1:
+                        wait_s = min(4.0, (0.4 * (2 ** attempt)) + random.uniform(0.05, 0.2))
+                        logger.debug(
+                            "Equipment offers error for %s (%s); retrying in %.2fs.",
+                            item_code,
+                            e,
+                            wait_s,
+                        )
+                        await asyncio.sleep(wait_s)
+                        continue
+                    logger.debug(f"Error fetching equipment offers for {item_code}: {e}")
+                    resp = None
+                    break
+
+            if resp is None:
+                break
+
             try:
-                resp = await client.post(url, json=payload)
-                resp.raise_for_status()
                 data = resp.json().get("result", {}).get("data", {})
                 items = data.get("items", [])
                 all_offers.extend(items)
@@ -326,7 +422,7 @@ class WarEraClient:
                 if not cursor or len(items) < limit:
                     break
             except Exception as e:
-                logger.debug(f"Error fetching equipment offers for {item_code}: {e}")
+                logger.debug(f"Error parsing equipment offers for {item_code}: {e}")
                 break
 
         return all_offers

@@ -27,7 +27,8 @@ def _make_worker(tmp_path):
     analyzer.get_priority_country_orders = AsyncMock(return_value=[])
     analyzer.has_active_clan_contract = AsyncMock(return_value=None)
     send_alert = AsyncMock()
-    worker = BattleSniperWorker(check_interval=50)
+    with patch("battle_sniper_worker.get_shared_subscribers_db", return_value=db):
+        worker = BattleSniperWorker(check_interval=50, dedup_path=str(tmp_path / "dedup.json"))
     worker.subscribers_db = db
     worker.analyzer = analyzer
     worker.send_telegram_alert = send_alert

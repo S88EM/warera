@@ -39,30 +39,6 @@ def create_app() -> web.Application:
     return app
 
 
-async def start_web_server(host: str = "0.0.0.0", port: int = 8086) -> web.AppRunner:
-    app = create_app()
-    runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, host, port)
-    await site.start()
-    print(f"🚀 WarEra Purple Sniper Dashboard (aiohttp) запущено на http://{host}:{port}")
-    print(f"👉 Відкрийте у браузері: http://localhost:{port}")
-    return runner
-
-
-def start_dashboard(host: str = "0.0.0.0", port: int = 8086):
-    """Starts the battles dashboard server."""
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-
-    if loop and loop.is_running():
-        return loop.create_task(start_web_server(host, port))
-
-    run_standalone(host, port)
-
-
 def run_standalone(host: str = "0.0.0.0", port: int = 8086):
     app = create_app()
     print(f"🚀 WarEra Purple Sniper Dashboard (aiohttp) запущено на http://{host}:{port}")

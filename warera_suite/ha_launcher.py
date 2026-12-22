@@ -117,7 +117,6 @@ def apply_configuration(opts: dict):
         "sniper_bot_password": "SNIPER_BOT_PASSWORD",
         "telegram_chat_id": "TELEGRAM_CHAT_ID",
         "equipment_scan_interval": "EQUIPMENT_SCAN_INTERVAL",
-        "pricing_mode": "PRICING_MODE",
         "min_discount_pct": "EQUIPMENT_MIN_DISCOUNT",
         "god_roll_threshold": "EQUIPMENT_GOD_ROLL_THRESHOLD",
         "sniper_max_damage": "SNIPER_MAX_DAMAGE",
@@ -176,23 +175,18 @@ def apply_configuration(opts: dict):
     except Exception:
         pass
 
-    # Persistent database handling in /data
-    try:
-        from data_manager import get_data_file
-        target_db = get_data_file("market_history.db")
-        if target_db.exists():
-            os.environ["MARKET_DB_PATH"] = str(target_db)
-            print(f"[HA Launcher] 💾 Базу даних market_history.db успішно ініціалізовано: {target_db}")
-    except Exception as e:
-        print(f"[HA Launcher] ⚠️ Не вдалося ініціалізувати базу даних через data_manager: {e}")
-
     os.environ["WEB_DASHBOARD_HOST"] = "0.0.0.0"
     os.environ["WEB_DASHBOARD_PORT"] = "8080"
 
 
 async def main():
     print("=" * 65)
-    print("🚀 Запуск Home Assistant Add-on: WarEra Suite v1.7.6")
+    try:
+        import config
+        ver = config.APP_VERSION
+    except Exception:
+        ver = "unknown"
+    print(f"🚀 Запуск Home Assistant Add-on: WarEra Suite v{ver}")
     print("=" * 65)
 
     opts = load_ha_options()
@@ -201,17 +195,14 @@ async def main():
     enable_web = opts.get("enable_web_dashboard", True)
     enable_equip = opts.get("enable_equipment_scanner", True)
     enable_sniper = opts.get("enable_battle_sniper", True)
-    enable_tg = opts.get("enable_telegram_alerts", True)
-    pricing_mode = os.environ.get("PRICING_MODE", "live")
     equip_interval = os.environ.get("EQUIPMENT_SCAN_INTERVAL", "1")
     qualities_str = os.environ.get("EQUIPMENT_QUALITIES", "mythic,legendary,epic,rare")
 
     print(f"[HA Launcher] 🌐 Web Dashboard (Ingress): {'Увімкнено' if enable_web else 'Вимкнено'}")
-    print(f"[HA Launcher] ⚔️ Сканер спорядження (Equipment Scanner): {'Увімкнено' if enable_equip else 'Вимкнено'} (режим {pricing_mode}, інтервал {equip_interval}с)")
+    print(f"[HA Launcher] ⚔️ Кеш цін спорядження (Equipment Scanner): {'Увімкнено' if enable_equip else 'Вимкнено'} (інтервал {equip_interval}с)")
     print(f"[HA Launcher] 💎 Активні якості: {qualities_str}")
     sniper_token = os.environ.get("TELEGRAM_SNIPER_BOT_TOKEN", "")
     max_dmg = os.environ.get("SNIPER_MAX_DAMAGE", "75000")
-    print(f"[HA Launcher] 📱 Telegram сповіщення ринку: {'Увімкнено' if enable_tg else 'Вимкнено'}")
     print(f"[HA Launcher] 🎯 Sniper Telegram Bot (для клану): {'Увімкнено' if sniper_token else 'Очікує на токен'}")
     print(f"[HA Launcher] 🎯 Поріг снайпінгу фіолу: ≤ {max_dmg} dmg (відсіювання вище)")
     bot_pwd = os.environ.get("SNIPER_BOT_PASSWORD", "")
@@ -266,7 +257,6 @@ async def main():
         enable_market=enable_equip,
         enable_sniper=enable_sniper,
         enable_clan_tracker=True,
-        enable_market_bot=enable_tg,
         enable_sniper_bot=bool(sniper_token),
         enable_web=enable_web,
         web_host="0.0.0.0",

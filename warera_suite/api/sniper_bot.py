@@ -26,7 +26,7 @@ if sys.platform == "win32":
 
 import config
 from battle_analyzer import get_shared_battle_analyzer
-from subscribers_db import SubscribersDB
+from subscribers_db import SubscribersDB, get_shared_subscribers_db
 from telegram_base import BaseTelegramBot
 
 import bot_keyboards
@@ -41,7 +41,7 @@ class SniperBotController(BaseTelegramBot):
         resolved_token = (token or getattr(config, "TELEGRAM_SNIPER_BOT_TOKEN", None) or os.getenv("TELEGRAM_SNIPER_BOT_TOKEN", "")).strip()
         super().__init__(token=resolved_token)
         self.password = (password or getattr(config, "SNIPER_BOT_PASSWORD", "") or os.getenv("SNIPER_BOT_PASSWORD", "")).strip()
-        self.subscribers_db = SubscribersDB()
+        self.subscribers_db = get_shared_subscribers_db()
         self.running = False
         self._commands_registered = False
 
@@ -54,29 +54,8 @@ class SniperBotController(BaseTelegramBot):
     # -------------------------------------------------------------------------
     # Backward-compatible Delegation Methods to Modular Components
     # -------------------------------------------------------------------------
-    def _build_panel_text(self, chat_id: Optional[str] = None) -> str:
-        return bot_formatter.build_panel_text(self.subscribers_db, chat_id)
-
     def _build_keyboard(self, chat_id: Optional[str] = None) -> dict:
         return bot_keyboards.build_main_keyboard(self.subscribers_db, chat_id)
-
-    def _build_sniper_menu_text(self, chat_id: Optional[str] = None) -> str:
-        return bot_formatter.build_sniper_menu_text(self.subscribers_db, chat_id)
-
-    def _build_sniper_menu_keyboard(self, chat_id: Optional[str] = None) -> dict:
-        return bot_keyboards.build_sniper_menu_keyboard(self.subscribers_db, chat_id)
-
-    def _build_bounties_menu_text(self, chat_id: Optional[str] = None) -> str:
-        return bot_formatter.build_bounties_menu_text(self.subscribers_db, chat_id)
-
-    def _build_bounties_menu_keyboard(self, chat_id: Optional[str] = None) -> dict:
-        return bot_keyboards.build_bounties_menu_keyboard(self.subscribers_db, chat_id)
-
-    def _build_auctions_menu_text(self, chat_id: Optional[str] = None) -> str:
-        return bot_formatter.build_auctions_menu_text(self.subscribers_db, chat_id)
-
-    def _build_auctions_menu_keyboard(self, chat_id: Optional[str] = None) -> dict:
-        return bot_keyboards.build_auctions_menu_keyboard(self.subscribers_db, chat_id)
 
     async def _get_battles_text(self, sniper_only: bool = False, chat_id: Optional[str] = None) -> str:
         analyzer = get_shared_battle_analyzer()
@@ -118,24 +97,11 @@ class SniperBotController(BaseTelegramBot):
         kb = bot_keyboards.build_contracts_keyboard(self.subscribers_db, contracts, chat_id=chat_id)
         return text, kb
 
-    async def _get_contracts_text(self, chat_id: Optional[str] = None) -> str:
-        txt, _ = await self._get_contracts_data(chat_id=chat_id)
-        return txt
-
     async def _get_auctions_text(self, chat_id: Optional[str] = None) -> str:
         analyzer = get_shared_battle_analyzer()
         auctions = await analyzer.get_active_contract_auctions()
         user_min = self.subscribers_db.get_user_min_contract_budget(chat_id) if chat_id else 0.0
         return bot_formatter.format_auctions_text(auctions, user_min)
-
-    async def _build_focus_select_screen(self, chat_id: Optional[str] = None, page: int = 0) -> Tuple[str, dict]:
-        return await bot_formatter.format_focus_select_screen(self.subscribers_db, chat_id=chat_id, page=page)
-
-    async def _build_focus_side_screen(self, battle_id: str, chat_id: Optional[str] = None) -> Tuple[str, dict]:
-        return await bot_formatter.format_focus_side_screen(self.subscribers_db, battle_id, chat_id=chat_id)
-
-    async def _build_focus_confirmed_screen(self, battle_id: str, side: str = "all", chat_id: Optional[str] = None) -> Tuple[str, dict]:
-        return await bot_formatter.format_focus_confirmed_screen(battle_id, side=side)
 
     # -------------------------------------------------------------------------
     # Telegram API Interaction
@@ -205,7 +171,16 @@ class SniperBotController(BaseTelegramBot):
                     data = resp.json()
                     for upd in data.get("result", []):
                         offset = upd["update_id"] + 1
-                        await self.handle_update(upd)
+                        try:
+                            await self.handle_update(upd)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as upd_err:
+                            logger.exception(
+                                "Error handling Telegram update %s: %s",
+                                upd.get("update_id"),
+                                upd_err,
+                            )
                 elif resp.status_code == 409:
                     await asyncio.sleep(5)
                 else:
@@ -215,14 +190,3 @@ class SniperBotController(BaseTelegramBot):
             except Exception as e:
                 logger.debug(f"Sniper Bot polling error: {e}")
                 await asyncio.sleep(3)
-
-
-# Global singleton controller
-_sniper_bot_controller: Optional[SniperBotController] = None
-
-
-def get_sniper_bot_controller() -> SniperBotController:
-    global _sniper_bot_controller
-    if _sniper_bot_controller is None:
-        _sniper_bot_controller = SniperBotController()
-    return _sniper_bot_controller

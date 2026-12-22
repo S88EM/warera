@@ -8,9 +8,6 @@ configuration:
   enable_web_dashboard:
     name: "Веб-дашборд у бічній панелі (Ingress)"
     description: "Вбудований інтерфейс WarEra прямо в меню Home Assistant"
-  pricing_mode:
-    name: "Режим оцінки вартості"
-    description: "live (поточні відкриті ордери) або history (3-денна історія угод з БД)"
   equipment_scan_interval:
     name: "Частота сканування спорядження (секунди)"
     description: "Інтервал між перевірками ринку зброї та броні (за замовчуванням 1 сек)"

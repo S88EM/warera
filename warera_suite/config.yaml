@@ -24,7 +24,6 @@ options:
   enable_equipment_scanner: true
   enable_battle_sniper: true
   enable_web_dashboard: true
-  pricing_mode: "live"
   equipment_scan_interval: 1
   min_discount_pct: 5.0
   god_roll_threshold: 80.0
@@ -59,7 +58,6 @@ schema:
   enable_equipment_scanner: bool
   enable_battle_sniper: bool
   enable_web_dashboard: bool
-  pricing_mode: list(live|history)
   equipment_scan_interval: int(1,60)
   min_discount_pct: float(1.0,100.0)
   god_roll_threshold: float(50.0,100.0)

@@ -4,16 +4,16 @@ from aiohttp.test_utils import make_mocked_request
 
 import config
 from telegram_base import BaseTelegramBot
-from telegram_bot import TelegramBotController
 from sniper_bot import SniperBotController
 import equipment_dashboard
 
 
-def test_bots_inherit_base_telegram_bot():
-    assert issubclass(TelegramBotController, BaseTelegramBot)
+def test_bots_inherit_base_telegram_bot(tmp_path):
     assert issubclass(SniperBotController, BaseTelegramBot)
 
-    sniper = SniperBotController(token="123:test")
+    with patch("sniper_bot.get_shared_subscribers_db") as mock_db_fn:
+        mock_db_fn.return_value = MagicMock()
+        sniper = SniperBotController(token="123:test")
     assert sniper.base_url == "https://api.telegram.org/bot123:test"
     assert hasattr(sniper, "send_message")
     assert hasattr(sniper, "edit_message")
@@ -37,14 +37,32 @@ def test_dashboard_post_auth_guard(monkeypatch):
     resp_auth = asyncio.run(equipment_dashboard.cors_and_headers_middleware(req_auth, ok_handler))
     assert resp_auth.status == 200
 
-    # 3. Home Assistant Ingress request -> 200 without external token
+    # 3. Home Assistant Ingress request from trusted supervisor/loopback IP -> 200 without external token
     req_ingress = make_mocked_request("POST", "/api/scan", headers={"X-Ingress-Path": "/api/hassio_ingress/xyz"})
+    req_ingress._cache["remote"] = "127.0.0.1"
     resp_ingress = asyncio.run(equipment_dashboard.cors_and_headers_middleware(req_ingress, ok_handler))
     assert resp_ingress.status == 200
 
 
+def test_dashboard_root_and_ingress_serve_clan_html():
+    import clan_dashboard
+
+    req_root = make_mocked_request("GET", "/")
+    resp_root = asyncio.run(equipment_dashboard.handle_html_views(req_root))
+    assert resp_root.status == 200
+    assert resp_root.text == clan_dashboard.CLAN_DASHBOARD_HTML
+
+    req_ingress = make_mocked_request(
+        "GET",
+        "/api/hassio_ingress/xyz/",
+        headers={"X-Ingress-Path": "/api/hassio_ingress/xyz"},
+    )
+    resp_ingress = asyncio.run(equipment_dashboard.handle_html_views(req_ingress))
+    assert resp_ingress.status == 200
+    assert resp_ingress.text == clan_dashboard.CLAN_DASHBOARD_HTML
+
+
 def test_focus_select_screen_renders_active_battles(monkeypatch):
-    from unittest.mock import AsyncMock, MagicMock
     import bot_formatter
 
     fake_battles = [
@@ -76,42 +94,23 @@ def test_focus_select_screen_renders_active_battles(monkeypatch):
     assert any("Agadez" in btn["text"] for row in rows for btn in row)
 
 
-def test_cheap_market_item_notifications_disabled(tmp_path):
-    """Cheap market item alerts and private market bot are disabled; cache refresh for build optimizer remains."""
+def test_scanner_feeds_market_cheapest_cache():
+    """EquipmentScannerApp remains a lightweight price-cache feeder for GearOptimizer."""
     from equipment_scanner import EquipmentScannerApp
-    from notifier import Notifier
     from orchestrator import TaskOrchestrator
-    from subscribers_db import SubscribersDB
 
-    assert TaskOrchestrator().enable_market_bot is False
-
-    db = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
-    db.register_user("admin_1", "Admin")
-    assert db.set_market_alerts("admin_1", True) is False
-    assert db.get_market_chat_ids() == []
-
-    notifier = Notifier(telegram_token="tok", telegram_chat_ids=["admin_1"])
-    notifier._notify_equipment_telegram = AsyncMock()
-    notifier._notify_equipment_console = MagicMock()
-    asyncio.run(notifier.notify_equipment(MagicMock()))
-    notifier._notify_equipment_telegram.assert_not_awaited()
-    notifier._notify_equipment_console.assert_not_called()
+    assert not hasattr(TaskOrchestrator(), "enable_market_bot")
 
     app = EquipmentScannerApp()
-    assert app.tg_bot is None
     app.equipment_list = ["gun3"]
     app.api = MagicMock()
     app.api.get_equipment_offers = AsyncMock(return_value=[{"_id": "o1", "price": 10.0, "item": {"skills": {}}}])
     app.api.get_prices = AsyncMock(return_value={"ammo": 0.1})
-    app.notifier = MagicMock()
-    app.notifier.notify_equipment = AsyncMock()
 
     with patch("market_cache.save_market_cheapest_cache") as mock_save:
         found = asyncio.run(app.run_scan_cycle(1))
 
     assert found == 0
-    assert app.active_deals == {}
     assert "gun3" in app.latest_market_offers
-    app.notifier.notify_equipment.assert_not_awaited()
     mock_save.assert_called_once()
 

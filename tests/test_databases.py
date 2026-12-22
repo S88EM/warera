@@ -1,7 +1,6 @@
 from datetime import datetime, timezone, timedelta
 
 from clan_history_db import ClanHistoryDB
-from price_history_db import MarketHistoryDB
 
 
 def test_clan_history_game_date_rollover():
@@ -38,36 +37,3 @@ def test_clan_history_snapshot_and_damage_delta(tmp_path):
     assert "u1" in hist_7d
     assert len(hist_7d["u1"]) == 7
     assert hist_7d["u1"][-1] == 750_000
-
-
-def test_market_history_save_and_deduplicate(tmp_path):
-    db = MarketHistoryDB(db_path=tmp_path / "market_test.db")
-    now_iso = datetime.now(timezone.utc).isoformat()
-    txs = [
-        {
-            "_id": "tx1",
-            "itemCode": "sniper",
-            "money": 40.0,
-            "createdAt": now_iso,
-            "item": {"code": "sniper", "state": 100, "skills": {"attack": 120, "criticalChance": 18}},
-        },
-        {
-            "_id": "tx2",
-            "itemCode": "sniper",
-            "money": 50.0,
-            "createdAt": now_iso,
-            "item": {"code": "sniper", "state": 100, "skills": {"attack": 120, "criticalChance": 18}},
-        },
-    ]
-
-    inserted = db.save_transactions(txs)
-    assert inserted == 2
-
-    # Duplicate insert should ignore existing IDs
-    inserted_dup = db.save_transactions(txs)
-    assert inserted_dup == 0
-
-    summary = db.get_stat_price_summary("sniper", days=3)
-    assert 120.0 in summary
-    assert summary[120.0]["count"] == 2
-    assert summary[120.0]["median"] == 45.0

@@ -7,6 +7,7 @@ Allows up to hundreds of users to independently receive 1-on-1 private alerts wi
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set
 from datetime import datetime, timezone
@@ -15,6 +16,21 @@ import config
 from data_manager import get_data_file
 
 logger = logging.getLogger("WarEraSubscribersDB")
+
+_ATOMIC_WRITE_LOCK = threading.RLock()
+_SHARED_SUBSCRIBERS_DB: Optional["SubscribersDB"] = None
+
+
+def _atomic_write_json(target_path: Path, data: Any) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_name(f".{target_path.name}.{os.getpid()}.tmp")
+    with _ATOMIC_WRITE_LOCK:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target_path)
+
 
 class SubscribersDB:
     def __init__(self, storage_path: Optional[str] = None):
@@ -60,7 +76,6 @@ class SubscribersDB:
                     "username": "admin",
                     "first_name": "Admin",
                     "sniper_alerts": True,
-                    "market_alerts": True,
                     "joined_at": datetime.now(timezone.utc).isoformat()
                 }
                 seeded = True
@@ -69,22 +84,20 @@ class SubscribersDB:
             self.save()
 
     def save(self):
-        """Persists subscribers dictionary to disk."""
+        """Atomically persists subscribers dictionary to disk."""
         try:
-            self.file_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.file_path, "w", encoding="utf-8") as f:
-                json.dump(self._subscribers, f, indent=2, ensure_ascii=False)
+            _atomic_write_json(self.file_path, self._subscribers)
             if self.file_path.exists():
                 self._last_mtime = self.file_path.stat().st_mtime
         except Exception as e:
             logger.error(f"Error saving subscribers to {self.file_path}: {e}")
 
     def is_admin(self, chat_id: str) -> bool:
-        """Checks if chat_id belongs to the owner/admin defined in config."""
+        """Checks if chat_id belongs to the owner/admin defined in config (fail-closed)."""
         cid = str(chat_id).strip()
-        admin_cids = {str(c).strip() for c in config.TELEGRAM_CHAT_IDS}
+        admin_cids = {str(c).strip() for c in config.TELEGRAM_CHAT_IDS if str(c).strip()}
         if not admin_cids:
-            return True
+            return False
         return cid in admin_cids
 
     def register_user(self, chat_id: str, username: Optional[str] = None, first_name: Optional[str] = None) -> Dict[str, Any]:
@@ -143,9 +156,6 @@ class SubscribersDB:
             if "is_contract_officer" not in user:
                 user["is_contract_officer"] = False
             user["last_active"] = now_str
-            # PRIVACY SHIELD: Non-admins can NEVER have market_alerts = True!
-            if not admin:
-                user["market_alerts"] = False
         else:
             user = {
                 "chat_id": cid,
@@ -170,7 +180,6 @@ class SubscribersDB:
                 "pill_quiet_mode": False,
                 "fighter_username": None,
                 "is_contract_officer": False,
-                "market_alerts": True if admin else False,
                 "damage_threshold": default_th,
                 "sniper_minutes": default_mins,
                 "joined_at": now_str,
@@ -230,7 +239,7 @@ class SubscribersDB:
         user = self.get_user_prefs(cid)
         events = user.get("group_ping_events")
         if not isinstance(events, dict):
-            events = {"sniper": True, "bounty": True, "auction": True}
+            events = {"sniper": True, "bounty": True, "auction": True, "contract_won": True}
         return {
             "enabled": bool(user.get("group_ping_enabled", False)),
             "group_chat_id": user.get("group_chat_id"),
@@ -240,6 +249,7 @@ class SubscribersDB:
                 "sniper": bool(events.get("sniper", True)),
                 "bounty": bool(events.get("bounty", True)),
                 "auction": bool(events.get("auction", True)),
+                "contract_won": bool(events.get("contract_won", True)),
             },
         }
 
@@ -425,23 +435,6 @@ class SubscribersDB:
                 return item
         return items[-1]
 
-    def set_user_focused_side(self, chat_id: str, side: str, battle_id: Optional[str] = None) -> Optional[str]:
-        """Updates the focused side for a specific battle (or the first focused battle)."""
-        self._ensure_fresh()
-        cid = str(chat_id).strip()
-        items = self.get_user_focused_battles(cid)
-        if not items:
-            return None
-        valid_side = side if side in ("attacker", "defender") else "all"
-        target_bid = str(battle_id).strip() if battle_id else items[0]["battle_id"]
-        for item in items:
-            if item["battle_id"] == target_bid:
-                item["side"] = valid_side
-                self._subscribers[cid]["focused_battles"] = items
-                self.save()
-                return valid_side
-        return None
-
     def clear_user_focused_battle(self, chat_id: str) -> bool:
         """Clears all focused battles for this specific user."""
         cid = str(chat_id).strip()
@@ -552,9 +545,6 @@ class SubscribersDB:
         self._subscribers[cid]["auction_alerts"] = enabled
         self.save()
         return enabled
-
-    def set_market_alerts(self, chat_id: str, enabled: bool) -> bool:
-        return False
 
     def get_user_prefs(self, chat_id: str) -> Dict[str, Any]:
         self._ensure_fresh()
@@ -696,9 +686,7 @@ class SubscribersDB:
             claims = {k: claims[k] for k in keys}
         cfg["auction_claims"] = claims
         try:
-            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.contract_config_path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2, ensure_ascii=False)
+            _atomic_write_json(self.contract_config_path, cfg)
         except Exception as e:
             logger.error(f"Error saving auction claim: {e}")
         return entry
@@ -711,9 +699,7 @@ class SubscribersDB:
 
     def _save_global_contract_config(self, cfg: Dict[str, Any]) -> None:
         try:
-            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.contract_config_path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2, ensure_ascii=False)
+            _atomic_write_json(self.contract_config_path, cfg)
         except Exception as e:
             logger.error(f"Error saving global contract config: {e}")
 
@@ -790,20 +776,10 @@ class SubscribersDB:
             if k in kwargs:
                 cfg[k] = max(0.0, float(kwargs[k]))
         try:
-            self.contract_config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.contract_config_path, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2, ensure_ascii=False)
+            _atomic_write_json(self.contract_config_path, cfg)
         except Exception as e:
             logger.error(f"Error saving global contract config: {e}")
         return cfg
-
-    def get_auction_chat_ids(self) -> List[str]:
-        """Returns ONLY authorized contract officers (is_contract_officer == True)."""
-        return self.get_contract_officer_chat_ids()
-
-    def get_market_chat_ids(self) -> List[str]:
-        """Cheap market item alerts are disabled."""
-        return []
 
     def set_pill_regen_alerts(self, chat_id: str, enabled: bool) -> bool:
         self._ensure_fresh()
@@ -854,3 +830,11 @@ class SubscribersDB:
     def count(self) -> int:
         self._ensure_fresh()
         return len(self._subscribers)
+
+
+def get_shared_subscribers_db() -> SubscribersDB:
+    """Returns a process-wide shared SubscribersDB instance to prevent lost-update races."""
+    global _SHARED_SUBSCRIBERS_DB
+    if _SHARED_SUBSCRIBERS_DB is None:
+        _SHARED_SUBSCRIBERS_DB = SubscribersDB()
+    return _SHARED_SUBSCRIBERS_DB

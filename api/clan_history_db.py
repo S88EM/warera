@@ -190,48 +190,6 @@ class ClanHistoryDB:
             "yesterday_game_date": yesterday_date
         }
 
-    def get_all_members_stats(self, game_date: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
-        """Batch fetch stats for all members for efficiency."""
-        target_date = game_date or self.get_game_date()
-        yesterday_date = self.get_yesterday_game_date(target_date)
-
-        with closing(self._get_conn()) as conn, conn:
-            today_rows = {
-                r["user_id"]: r for r in conn.execute(
-                    "SELECT user_id, base_total_damage, latest_total_damage FROM clan_damage_snapshots WHERE game_date = ?",
-                    (target_date,)
-                )
-            }
-            yesterday_rows = {
-                r["user_id"]: r for r in conn.execute(
-                    "SELECT user_id, base_total_damage, latest_total_damage FROM clan_damage_snapshots WHERE game_date = ?",
-                    (yesterday_date,)
-                )
-            }
-
-        res = {}
-        all_uids = set(today_rows.keys()) | set(yesterday_rows.keys())
-        for uid in all_uids:
-            t_row = today_rows.get(uid)
-            y_row = yesterday_rows.get(uid)
-
-            yest_dmg = None
-            has_yest = False
-            if y_row:
-                yest_base = y_row["base_total_damage"]
-                yest_end = t_row["base_total_damage"] if t_row else y_row["latest_total_damage"]
-                yest_dmg = max(0, yest_end - yest_base)
-                has_yest = True
-
-            res[uid] = {
-                "base_today": t_row["base_total_damage"] if t_row else None,
-                "latest_today": t_row["latest_total_damage"] if t_row else None,
-                "yesterday_damage": yest_dmg,
-                "has_yesterday": has_yest
-            }
-
-        return res
-
     def get_7d_damage_history(self, game_date: Optional[str] = None, days: int = 7) -> Dict[str, List[int]]:
         """Returns a list of daily damage totals for the last `days` game dates (oldest -> newest) per user_id."""
         target_date = game_date or self.get_game_date()

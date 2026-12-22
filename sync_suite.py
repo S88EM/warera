@@ -46,6 +46,8 @@ def should_skip(path: Path) -> bool:
     for part in path.parts:
         if part in EXCLUDE_NAMES or part.startswith(".env"):
             return True
+    if path.name.startswith("test_") and path.suffix == ".py":
+        return True
     if path.suffix in EXCLUDE_EXTENSIONS:
         return True
     return False
@@ -109,9 +111,6 @@ def sync_codebase():
     suite_req = BASE_DIR / "warera_suite" / "requirements.txt"
     if api_req.exists():
         lines = [line.strip() for line in api_req.read_text(encoding="utf-8").splitlines() if line.strip()]
-        # Add anyio if not present
-        if not any("anyio" in line for line in lines):
-            lines.append("anyio>=4.0.0")
         suite_req.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     print(f"✨ [Sync Suite] Готово: скопійовано {copied}, оновлено {updated}, видалено застарілих {deleted}")
