@@ -50,13 +50,13 @@ def build_panel_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     if t6_cfg.get("enabled"):
         tier_parts.append(f"🔴{_short_dmg(int(t6_cfg.get('max_damage') or 1000000))}")
     if tier_parts:
-        sniper_line = f"🟢 Снайпер: {' • '.join(tier_parts)}"
+        sniper_line = f"✅ Снайпер: {' • '.join(tier_parts)}"
     else:
-        sniper_line = "⚪️ Снайпер: <b>ВИМК.</b>"
+        sniper_line = "❌ Снайпер: <b>ВИМК.</b>"
 
-    bounty_dot = "🟢" if (contract_on or focused_list) else "⚪️"
-    pill_dot = "🟡" if (pill_on and pill_quiet) else ("🟢" if pill_on else "⚪️")
-    quiet_dot = "🟢" if quiet_on else "⚪️"
+    bounty_dot = "✅" if (contract_on or focused_list) else "❌"
+    pill_dot = "🟡" if (pill_on and pill_quiet) else ("✅" if pill_on else "❌")
+    quiet_dot = "✅" if quiet_on else "❌"
 
     return (
         "<b>WARERA • ПАНЕЛЬ БІЙЦЯ</b>\n"
@@ -77,10 +77,10 @@ def build_sniper_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) -
     quiet_on = subscribers_db.is_quiet_hours_enabled(chat_id) if (chat_id and hasattr(subscribers_db, "is_quiet_hours_enabled")) else False
 
     def _row(dot: str, label: str, on: bool, dmg: int, mins: int) -> str:
-        st = "🟢" if on else "⚪️"
+        st = "✅" if on else "❌"
         return f"{st} {dot} <b>{label}</b>: ≤ <code>{_short_dmg(int(dmg))}</code> • ≤ <code>{int(mins)} хв</code>"
 
-    quiet_str = "🟢 УВІМК." if quiet_on else "⚪️ ВИМК."
+    quiet_str = "✅ УВІМК." if quiet_on else "❌ ВИМК."
     return (
         "🎯 <b>СНАЙПЕР ДРОПУ</b>\n"
         f"<blockquote>{_row('🟣', 'T4 Фіол', t4_on, t4_th, t4_mins)}\n"
@@ -100,10 +100,10 @@ def build_alerts_hub_text(subscribers_db: Any, chat_id: Optional[str] = None) ->
     fighter = user_prefs.get("fighter_username") or "не прив'язано"
     quiet_on = subscribers_db.is_quiet_hours_enabled(chat_id) if (chat_id and hasattr(subscribers_db, "is_quiet_hours_enabled")) else False
 
-    sniper_dot = "🟢" if sniper_on else "⚪️"
-    pill_dot = "🟡" if (pill_on and pill_quiet) else ("🟢" if pill_on else "⚪️")
+    sniper_dot = "✅" if sniper_on else "❌"
+    pill_dot = "🟡" if (pill_on and pill_quiet) else ("✅" if pill_on else "❌")
     pill_lbl = "Пауза" if (pill_on and pill_quiet) else ("УВІМК." if pill_on else "ВИМК.")
-    quiet_dot = "🟢" if quiet_on else "⚪️"
+    quiet_dot = "✅" if quiet_on else "❌"
 
     return (
         "⚙️ <b>МОЇ АЛЕРТИ</b>\n"
@@ -134,7 +134,7 @@ def build_group_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) ->
         "enabled": False, "group_chat_id": None, "topic_id": None, "ping_format": "username",
         "events": {"sniper": True, "bounty": True, "auction": True, "contract_won": True},
     }
-    en_dot = "🟢 УВІМК." if gs["enabled"] else "⚪️ ВИМК."
+    en_dot = "✅ УВІМК." if gs["enabled"] else "❌ ВИМК."
     g_id = gs.get("group_chat_id") or "не задано"
     t_id = gs.get("topic_id")
     target_str = f"{escape_html(g_id)}/{t_id}" if t_id else escape_html(g_id)
@@ -145,12 +145,12 @@ def build_group_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) ->
         "<blockquote>\n"
         f"Статус: <b>{en_dot}</b> • Формат: <code>{fmt_lbl}</code>\n"
         f"Ціль: <code>{target_str}</code>\n"
-        f"Події: {'🟢' if ev.get('sniper', True) else '⚪️'} фіол • "
-        f"{'🟢' if ev.get('t5', False) else '⚪️'} T5 • "
-        f"{'🟢' if ev.get('t6', False) else '⚪️'} T6 • "
-        f"{'🟢' if ev.get('bounty', True) else '⚪️'} баунті • "
-        f"{'🟢' if ev.get('auction', True) else '⚪️'} аукціони • "
-        f"{'🟢' if ev.get('contract_won', True) else '⚪️'} взятий\n"
+        f"Події: {'✅' if ev.get('sniper', True) else '❌'} фіол • "
+        f"{'✅' if ev.get('t5', False) else '❌'} T5 • "
+        f"{'✅' if ev.get('t6', False) else '❌'} T6 • "
+        f"{'✅' if ev.get('bounty', True) else '❌'} баунті • "
+        f"{'✅' if ev.get('auction', True) else '❌'} аукціони • "
+        f"{'✅' if ev.get('contract_won', True) else '❌'} взятий\n"
         "</blockquote>"
     )
 
@@ -162,7 +162,7 @@ def build_bounties_menu_text(subscribers_db: Any, chat_id: Optional[str] = None)
     rate_display = f"≥ {min_rate:g}g / 1k" if min_rate > 0 else "всі ставки"
     focused_list = subscribers_db.get_user_focused_battles(chat_id) if chat_id else []
 
-    status_text = "🟢 УВІМК." if contract_on else "⚪️ ВИМК."
+    status_text = "✅ УВІМК." if contract_on else "❌ ВИМК."
     if focused_list:
         source_line = f"Джерело: <b>🟡 Свій фокус ({len(focused_list)})</b>"
         watched_lines = []
@@ -197,13 +197,13 @@ def build_auctions_menu_text(subscribers_db: Any, chat_id: Optional[str] = None)
 
     budget_str = f"≥ {min_budget:g}g" if min_budget > 0 else "всі"
     rate_str = f"≥ {min_rate:g}g/1k" if min_rate > 0 else "всі"
-    pause_str = "🟡 ПАУЗА" if contract_paused else "🟢 АКТИВНО"
+    pause_str = "🟡 ПАУЗА" if contract_paused else "✅ АКТИВНО"
 
     return (
         "🛡 <b>КОНТРАКТИ Й АУКЦІОНИ</b>\n"
         "<blockquote>\n"
         f"Моніторинг: <b>{pause_str}</b> • Офіцерів: <code>{officers_cnt}</code>\n"
-        f"Ордери: <b>{'🟢 УВІМК.' if auto_orders else '⚪️ ВИМК.'}</b> • Турбо: <b>{'🟡 УВІМК.' if manual_ovr else '⚪️ ВИМК.'}</b>\n"
+        f"Ордери: <b>{'✅ УВІМК.' if auto_orders else '❌ ВИМК.'}</b> • Турбо: <b>{'🟡 УВІМК.' if manual_ovr else '❌ ВИМК.'}</b>\n"
         f"Фільтр: <code>{budget_str}</code> • <code>{rate_str}</code>\n"
         "</blockquote>"
     )

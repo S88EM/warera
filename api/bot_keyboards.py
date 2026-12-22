@@ -57,15 +57,15 @@ def build_alerts_hub_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
     return {
         "inline_keyboard": [
             [
-                {"text": f"{'🟢' if sniper_on else '⚪️'} Снайпер: {'УВІМК.' if sniper_on else 'ВИМК.'}", "callback_data": "sniper_toggle_alerts"},
-                {"text": f"{'🟢' if quiet_on else '⚪️'} Тихий 22–10", "callback_data": "toggle_quiet_hours"},
+                {"text": f"{'✅' if sniper_on else '❌'} Снайпер: {'УВІМК.' if sniper_on else 'ВИМК.'}", "callback_data": "sniper_toggle_alerts"},
+                {"text": f"{'✅' if quiet_on else '❌'} Тихий 22–10", "callback_data": "toggle_quiet_hours"},
             ],
             [
                 {"text": "🎯 Снайпер дропу (T4/T5/T6)", "callback_data": "menu_sniper"},
             ],
             [
-                {"text": f"{'🟢' if pill_on else '⚪️'} Пігулка XX:55", "callback_data": "pill_toggle_alerts"},
-                {"text": f"{'🟡' if pill_quiet else '⚪️'} Пауза пігулки", "callback_data": "pill_toggle_quiet"},
+                {"text": f"{'✅' if pill_on else '❌'} Пігулка XX:55", "callback_data": "pill_toggle_alerts"},
+                {"text": f"{'🟡' if pill_quiet else '❌'} Пауза пігулки", "callback_data": "pill_toggle_quiet"},
             ],
             [
                 {"text": f"👤 Боєць: {fighter[:18]}", "callback_data": "pill_set_fighter"},
@@ -111,9 +111,9 @@ def build_sniper_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = Non
     return {
         "inline_keyboard": [
             [
-                {"text": f"{'🟢' if t4_on else '⚪️'} 🟣 T4", "callback_data": "tier_toggle_t4"},
-                {"text": f"{'🟢' if t5_cfg['enabled'] else '⚪️'} 🟡 T5", "callback_data": "tier_toggle_t5"},
-                {"text": f"{'🟢' if t6_cfg['enabled'] else '⚪️'} 🔴 T6", "callback_data": "tier_toggle_t6"},
+                {"text": f"{'✅' if t4_on else '❌'} 🟣 T4", "callback_data": "tier_toggle_t4"},
+                {"text": f"{'✅' if t5_cfg['enabled'] else '❌'} 🟡 T5", "callback_data": "tier_toggle_t5"},
+                {"text": f"{'✅' if t6_cfg['enabled'] else '❌'} 🔴 T6", "callback_data": "tier_toggle_t6"},
             ],
             [
                 {"text": f"🟣 Ліміт: ≤ {_short_dmg_btn(t4_th)}", "callback_data": "sniper_menu_threshold"},
@@ -189,7 +189,7 @@ def build_bounties_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
 
     rows = [
         [
-            {"text": f"{'🟢' if contract_on else '⚪️'} Алерти: {'УВІМК.' if contract_on else 'ВИМК.'}", "callback_data": "sniper_toggle_contracts"},
+            {"text": f"{'✅' if contract_on else '❌'} Алерти: {'УВІМК.' if contract_on else 'ВИМК.'}", "callback_data": "sniper_toggle_contracts"},
             {"text": f"💵 Ставка: {rate_btn}", "callback_data": "sniper_menu_bounty_rate"},
         ],
     ]
@@ -238,16 +238,16 @@ def build_auctions_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = N
     if is_officer:
         officer_on = subscribers_db.is_officer_alerts_enabled(chat_id)
         rows.append([
-            {"text": f"{'🟢' if officer_on else '⚪️'} Мої пуші аукціонів: {'УВІМК.' if officer_on else 'ВИМК.'}", "callback_data": "officer_toggle_alerts"},
+            {"text": f"{'✅' if officer_on else '❌'} Мої пуші аукціонів: {'УВІМК.' if officer_on else 'ВИМК.'}", "callback_data": "officer_toggle_alerts"},
         ])
     if is_admin:
         rows.append([{"text": f"👮 Офіцери ({officers_count})", "callback_data": "menu_contract_officers"}])
         rows.append([
-            {"text": f"{'🟢' if auto_orders else '⚪️'} Ордери: {'УВІМК.' if auto_orders else 'ВИМК.'}", "callback_data": "admin_toggle_auto_orders"},
-            {"text": f"{'🟡' if manual_ovr else '⚪️'} Турбо: {'УВІМК.' if manual_ovr else 'ВИМК.'}", "callback_data": "admin_toggle_manual_turbo"},
+            {"text": f"{'✅' if auto_orders else '❌'} Ордери: {'УВІМК.' if auto_orders else 'ВИМК.'}", "callback_data": "admin_toggle_auto_orders"},
+            {"text": f"{'🟡' if manual_ovr else '❌'} Турбо: {'УВІМК.' if manual_ovr else 'ВИМК.'}", "callback_data": "admin_toggle_manual_turbo"},
         ])
         rows.append([
-            {"text": f"{'🟡' if contract_paused else '🟢'} Пауза (контракт взято): {'ТАК' if contract_paused else 'НІ'}", "callback_data": "admin_toggle_contract_pause"},
+            {"text": f"{'🟡' if contract_paused else '✅'} Пауза (контракт взято): {'ТАК' if contract_paused else 'НІ'}", "callback_data": "admin_toggle_contract_pause"},
         ])
         rows.append([
             {"text": f"💰 Бюджет: {budget_btn}", "callback_data": "menu_auction_budget"},
@@ -267,9 +267,9 @@ def build_contract_officers_keyboard(subscribers_db: Any) -> dict:
         is_off = bool(u.get("is_contract_officer", False))
         alerts_on = bool(u.get("officer_alerts_enabled", True))
         if is_off:
-            ico = "🟢" if alerts_on else "🟡"
+            ico = "✅" if alerts_on else "🟡"
         else:
-            ico = "⚪️"
+            ico = "❌"
         uname = u.get("username") or u.get("first_name") or cid
         rows.append([{"text": f"{ico} {uname}", "callback_data": f"toggle_officer_{cid}"}])
     rows.append(_nav_row("menu_auctions", "menu_contract_officers"))
@@ -281,7 +281,7 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
         "enabled": False, "group_chat_id": None, "topic_id": None, "ping_format": "username",
         "events": {"sniper": True, "bounty": True, "auction": True, "contract_won": True},
     }
-    en_txt = f"{'🟢' if gs['enabled'] else '⚪️'} Пінги: {'УВІМК.' if gs['enabled'] else 'ВИМК.'}"
+    en_txt = f"{'✅' if gs['enabled'] else '❌'} Пінги: {'УВІМК.' if gs['enabled'] else 'ВИМК.'}"
     fmt_txt = "Формат: @username" if gs["ping_format"] == "username" else "Формат: user_id"
     ev = gs["events"]
 
@@ -290,16 +290,16 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
             [{"text": en_txt, "callback_data": "group_toggle_enabled"}, {"text": fmt_txt, "callback_data": "group_toggle_format"}],
             [{"text": "💬 Вказати ID групи / топіка", "callback_data": "group_set_chat"}],
             [
-                {"text": f"{'🟢' if ev.get('sniper', True) else '⚪️'} Фіол", "callback_data": "group_toggle_ev_sniper"},
-                {"text": f"{'🟢' if ev.get('bounty', True) else '⚪️'} Баунті", "callback_data": "group_toggle_ev_bounty"},
+                {"text": f"{'✅' if ev.get('sniper', True) else '❌'} Фіол", "callback_data": "group_toggle_ev_sniper"},
+                {"text": f"{'✅' if ev.get('bounty', True) else '❌'} Баунті", "callback_data": "group_toggle_ev_bounty"},
             ],
             [
-                {"text": f"{'🟢' if ev.get('t5', False) else '⚪️'} 🟡 Жовті (T5)", "callback_data": "group_toggle_ev_t5"},
-                {"text": f"{'🟢' if ev.get('t6', False) else '⚪️'} 🔴 Червоні (T6)", "callback_data": "group_toggle_ev_t6"},
+                {"text": f"{'✅' if ev.get('t5', False) else '❌'} 🟡 Жовті (T5)", "callback_data": "group_toggle_ev_t5"},
+                {"text": f"{'✅' if ev.get('t6', False) else '❌'} 🔴 Червоні (T6)", "callback_data": "group_toggle_ev_t6"},
             ],
             [
-                {"text": f"{'🟢' if ev.get('auction', True) else '⚪️'} Аукціони", "callback_data": "group_toggle_ev_auction"},
-                {"text": f"{'🟢' if ev.get('contract_won', True) else '⚪️'} Взятий", "callback_data": "group_toggle_ev_contract_won"},
+                {"text": f"{'✅' if ev.get('auction', True) else '❌'} Аукціони", "callback_data": "group_toggle_ev_auction"},
+                {"text": f"{'✅' if ev.get('contract_won', True) else '❌'} Взятий", "callback_data": "group_toggle_ev_contract_won"},
             ],
             _nav_row("menu_main", "menu_group"),
         ]
@@ -312,8 +312,8 @@ def build_pill_regen_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
     quiet = prefs.get("pill_quiet_mode", False)
     fighter = prefs.get("fighter_username") or "не прив'язано"
 
-    en_txt = f"{'🟢' if enabled else '⚪️'} Реген: {'УВІМК.' if enabled else 'ВИМК.'}"
-    q_txt = f"{'🟡' if quiet else '⚪️'} Пауза: {'УВІМК.' if quiet else 'ВИМК.'}"
+    en_txt = f"{'✅' if enabled else '❌'} Реген: {'УВІМК.' if enabled else 'ВИМК.'}"
+    q_txt = f"{'🟡' if quiet else '❌'} Пауза: {'УВІМК.' if quiet else 'ВИМК.'}"
 
     return {
         "inline_keyboard": [

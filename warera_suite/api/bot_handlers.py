@@ -340,7 +340,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         cfg = bot.subscribers_db.get_global_contract_config()
         new_val = not bool(cfg.get("auto_focus_country_orders", True))
         bot.subscribers_db.update_global_contract_config(auto_focus_country_orders=new_val)
-        await bot.answer_callback(cb_id, f"🎯 Авто-накази: {'🟢 ВКЛ' if new_val else '🔴 ВИКЛ'}")
+        await bot.answer_callback(cb_id, f"🎯 Авто-накази: {'✅ УВІМК.' if new_val else '❌ ВИМК.'}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
         return
@@ -351,7 +351,7 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
         new_val = not bot.subscribers_db.is_contract_paused()
         bot.subscribers_db.set_contract_paused(new_val)
-        await bot.answer_callback(cb_id, f"🏆 Пауза контракту: {'🟢 ТАК (зупинено)' if new_val else '🔴 НІ (активно)'}")
+        await bot.answer_callback(cb_id, f"🏆 Пауза контракту: {'✅ ТАК (зупинено)' if new_val else '❌ НІ (активно)'}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
         return
@@ -363,7 +363,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         cfg = bot.subscribers_db.get_global_contract_config()
         new_val = not bool(cfg.get("manual_override", False))
         bot.subscribers_db.update_global_contract_config(manual_override=new_val)
-        await bot.answer_callback(cb_id, f"⚡ Ручне турбо: {'🟢 ВКЛ' if new_val else '🔴 ВИКЛ'}")
+        await bot.answer_callback(cb_id, f"⚡ Ручне турбо: {'✅ УВІМК.' if new_val else '❌ ВИМК.'}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
         return
@@ -389,7 +389,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         g_topic = f" (топік {gs['topic_id']})" if gs.get("topic_id") is not None else ""
         g_text = (
             f"🔔 <b>Налаштування групових пінгів</b>\n\n"
-            f"Статус: <b>{'🟢 Увімкнено' if gs['enabled'] else '🔴 Вимкнено'}</b>\n"
+            f"Статус: <b>{'✅ Увімкнено' if gs['enabled'] else '❌ Вимкнено'}</b>\n"
             f"Чат: <code>{g_chat}{g_topic}</code>\n"
             f"Формат пінгу: <b>{gs['ping_format']}</b>\n\n"
             f"<i>Сповіщення в групу надходять лише для увімкнених подій та з урахуванням ваших персональних лімітів.</i>"
@@ -481,7 +481,7 @@ async def handle_callback_query(bot: Any, cb: dict):
     elif data == "sniper_toggle_alerts":
         curr = bot.subscribers_db.get_user_prefs(chat_id).get("sniper_alerts", True)
         new_val = bot.subscribers_db.set_sniper_alerts(chat_id, not curr)
-        status_txt = "🟢 УВІМК." if new_val else "⚪️ ВИМК."
+        status_txt = "✅ УВІМК." if new_val else "❌ ВИМК."
         await bot.answer_callback(cb_id, f"🎯 Снайпер: {status_txt}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_alerts_hub_text(bot.subscribers_db, chat_id), build_alerts_hub_keyboard(bot.subscribers_db, chat_id))
@@ -490,7 +490,7 @@ async def handle_callback_query(bot: Any, cb: dict):
     elif data == "sniper_toggle_contracts":
         curr = bot.subscribers_db.get_user_prefs(chat_id).get("contract_alerts", False)
         new_val = bot.subscribers_db.set_contract_alerts(chat_id, not curr)
-        status_txt = "🟢 УВІМК." if new_val else "⚪️ ВИМК."
+        status_txt = "✅ УВІМК." if new_val else "❌ ВИМК."
         await bot.answer_callback(cb_id, f"💰 Баунті: {status_txt}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_bounties_menu_text(bot.subscribers_db, chat_id), build_bounties_menu_keyboard(bot.subscribers_db, chat_id))
@@ -499,7 +499,7 @@ async def handle_callback_query(bot: Any, cb: dict):
     elif data == "sniper_toggle_auctions":
         curr = bot.subscribers_db.get_user_prefs(chat_id).get("auction_alerts", False)
         new_val = bot.subscribers_db.set_auction_alerts(chat_id, not curr)
-        status_txt = "🟢 УВІМКНЕНО" if new_val else "🔴 ВИМКНЕНО"
+        status_txt = "✅ УВІМКНЕНО" if new_val else "❌ ВИМКНЕНО"
         await bot.answer_callback(cb_id, f"📜 Контракти: {status_txt}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
@@ -507,7 +507,7 @@ async def handle_callback_query(bot: Any, cb: dict):
 
     elif data == "toggle_quiet_hours":
         new_val = bot.subscribers_db.toggle_quiet_hours(chat_id)
-        status_txt = "🟢 Тихий режим (22–10): УВІМК." if new_val else "⚪️ Тихий режим: ВИМК."
+        status_txt = "✅ Тихий режим (22–10): УВІМК." if new_val else "❌ Тихий режим: ВИМК."
         await bot.answer_callback(cb_id, status_txt)
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_alerts_hub_text(bot.subscribers_db, chat_id), build_alerts_hub_keyboard(bot.subscribers_db, chat_id))
@@ -519,7 +519,7 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
         curr = bot.subscribers_db.is_officer_alerts_enabled(chat_id)
         new_val = bot.subscribers_db.set_officer_alerts_enabled(chat_id, not curr)
-        status_txt = "🟢 УВІМК." if new_val else "🟡 ПРИЗУПИНЕНО"
+        status_txt = "✅ УВІМК." if new_val else "🟡 ПРИЗУПИНЕНО"
         await bot.answer_callback(cb_id, f"📜 Пуші аукціонів: {status_txt}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
@@ -1051,7 +1051,7 @@ async def handle_text_message(bot: Any, msg: dict):
         bot.subscribers_db.set_sniper_alerts(chat_id, True)
         await bot.send_message(
             chat_id,
-            "🎯 <b>Снайпінг битв:</b> Сповіщення за 15–20 хв до кінця раунду <b>УВІМКНЕНО 🟢</b>\n\n"
+            "🎯 <b>Снайпінг битв:</b> Сповіщення за 15–20 хв до кінця раунду <b>УВІМКНЕНО ✅</b>\n\n"
             "Ви отримуватимете особисте повідомлення, щойно з'явиться бій на фінішній прямій з фіолетовим дропом."
         )
 
@@ -1094,7 +1094,7 @@ async def handle_text_message(bot: Any, msg: dict):
         rate_disp = f"≥ {curr_rate} 🪙 / 1k" if curr_rate > 0 else "від 0.01 🪙"
         await bot.send_message(
             chat_id,
-            f"💰 <b>Баунті на урон:</b> Сповіщення <b>УВІМКНЕНО 🟢</b>\n\n"
+            f"💰 <b>Баунті на урон:</b> Сповіщення <b>УВІМКНЕНО ✅</b>\n\n"
             f"🎯 <b>Ваш фільтр ставки:</b> <code>{rate_disp}</code>\n"
             f"Ви отримуватимете особисте сповіщення, щойно з'явиться баунті з виплатою від {rate_disp}."
         )
@@ -1235,7 +1235,7 @@ async def handle_text_message(bot: Any, msg: dict):
         budget_disp = f"≥ {curr_budget:g} 🪙" if curr_budget > 0 else "від 0 🪙"
         await bot.send_message(
             chat_id,
-            f"📜 <b>Аукціони найманських контрактів:</b> Сповіщення <b>УВІМКНЕНО 🟢</b>\n\n"
+            f"📜 <b>Аукціони найманських контрактів:</b> Сповіщення <b>УВІМКНЕНО ✅</b>\n\n"
             f"💰 <b>Ваш фільтр бюджету:</b> <code>{budget_disp}</code>\n"
             f"Ви отримуватимете особисте сповіщення, щойно країна виставить контракт на аукціон!"
         )

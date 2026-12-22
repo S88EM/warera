@@ -61,8 +61,8 @@ def test_contracts_keyboard_hidden_for_regular_fighters_and_visible_for_admin(tm
 
     officers_kb = build_contract_officers_keyboard(db)
     off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
-    assert any("OfficerUser" in t and "🟢" in t for t in off_texts)
-    assert any("FighterUser" in t and "⚪️" in t for t in off_texts)
+    assert any("OfficerUser" in t and "✅" in t for t in off_texts)
+    assert any("FighterUser" in t and "❌" in t for t in off_texts)
 
 
 @pytest.mark.anyio
@@ -423,7 +423,7 @@ async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
     officers_kb = build_contract_officers_keyboard(db)
     off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
     assert any("OfficerA" in t and "🟡" in t for t in off_texts)
-    assert any("OfficerB" in t and "🟢" in t for t in off_texts)
+    assert any("OfficerB" in t and "✅" in t for t in off_texts)
 
     # Worker sends auction alert only to OfficerB
     analyzer.get_priority_country_orders.return_value = [
@@ -784,7 +784,7 @@ async def test_quiet_hours_blocks_dm_22_to_10_and_allows_daytime_and_groups(tmp_
     from bot_keyboards import build_alerts_hub_keyboard
     kb = build_alerts_hub_keyboard(db, "q1")
     all_texts = [b["text"] for row in kb["inline_keyboard"] for b in row]
-    assert any("Тихий 22–10" in t and "🟢" in t for t in all_texts)
+    assert any("Тихий 22–10" in t and "✅" in t for t in all_texts)
 
 
 @pytest.mark.anyio

@@ -185,13 +185,21 @@ def test_sniper_menu_ui_and_custom_pending_input(tmp_path):
     db.set_user_tier_alerts("u1", "t5", True)
 
     panel = bot_formatter.build_panel_text(db, "u1")
-    assert "🟢 Снайпер: 🟣75k • 🟡350k" in panel
+    assert "✅ Снайпер: 🟣75k • 🟡350k" in panel
     assert "<blockquote>\n" not in panel
 
     menu_txt = bot_formatter.build_sniper_menu_text(db, "u1")
     assert "🎯 <b>СНАЙПЕР ДРОПУ</b>" in menu_txt
-    assert "T4 Фіол" in menu_txt and "T5 Лега" in menu_txt and "T6 Міфік" in menu_txt
+    assert "✅ 🟣 <b>T4 Фіол</b>" in menu_txt
+    assert "✅ 🟡 <b>T5 Лега</b>" in menu_txt
+    assert "❌ 🔴 <b>T6 Міфік</b>" in menu_txt
     assert "<blockquote>\n" not in menu_txt
+
+    kb_sniper = bot_keyboards.build_sniper_menu_keyboard(db, "u1")
+    sniper_labels = [b["text"] for r in kb_sniper["inline_keyboard"] for b in r]
+    assert "✅ 🟣 T4" in sniper_labels
+    assert "✅ 🟡 T5" in sniper_labels
+    assert "❌ 🔴 T6" in sniper_labels
 
     kb_t5_th = bot_keyboards.build_tier_threshold_keyboard("t5")
     t5_labels = [b["text"] for r in kb_t5_th["inline_keyboard"] for b in r]
