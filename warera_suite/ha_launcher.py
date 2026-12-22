@@ -5,6 +5,7 @@ and orchestrates background scanners and the Ingress web dashboard.
 """
 
 import asyncio
+import importlib
 import json
 import os
 import shutil
@@ -178,8 +179,15 @@ def apply_configuration(opts: dict):
     os.environ["WEB_DASHBOARD_HOST"] = "0.0.0.0"
     os.environ["WEB_DASHBOARD_PORT"] = "8080"
 
+    # Reload config if it was already imported before HA options populated os.environ
+    if "config" in sys.modules:
+        importlib.reload(sys.modules["config"])
+
 
 async def main():
+    opts = load_ha_options()
+    apply_configuration(opts)
+
     print("=" * 65)
     try:
         import config
@@ -188,9 +196,6 @@ async def main():
         ver = "unknown"
     print(f"🚀 Запуск Home Assistant Add-on: WarEra Suite v{ver}")
     print("=" * 65)
-
-    opts = load_ha_options()
-    apply_configuration(opts)
 
     enable_web = opts.get("enable_web_dashboard", True)
     enable_equip = opts.get("enable_equipment_scanner", True)

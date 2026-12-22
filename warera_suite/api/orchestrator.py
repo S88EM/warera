@@ -159,6 +159,10 @@ class TaskOrchestrator:
                 console.print("[green]✓ Снайпер Telegram-бот для сокланівців активовано.[/green]")
             except Exception as e:
                 console.print(f"[yellow]⚠️ Не вдалося запустити Sniper Bot: {e}[/yellow]")
+        elif not self.enable_sniper_bot:
+            console.print("[dim]ℹ️ Снайпер Telegram-бот пропущено (вимкнено в налаштуваннях).[/dim]")
+        else:
+            console.print("[yellow]⚠️ Снайпер Telegram-бот пропущено (TELEGRAM_SNIPER_BOT_TOKEN не задано).[/yellow]")
 
         # 7. Country Donation Monitor (scheduled 23:59 daily + Sunday weekly reports)
         if getattr(config, "DONATION_MONITOR_ENABLED", False):
@@ -169,6 +173,8 @@ class TaskOrchestrator:
                 console.print("[green]✓ Моніторинг донатів у казну країни активовано.[/green]")
             except Exception as e:
                 console.print(f"[yellow]⚠️ Не вдалося запустити Donation Monitor: {e}[/yellow]")
+        else:
+            console.print("[dim]ℹ️ Моніторинг донатів пропущено (DONATION_MONITOR_ENABLED=false).[/dim]")
 
         console.print("=" * 65 + "\n")
 
