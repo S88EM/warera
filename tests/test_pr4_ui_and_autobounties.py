@@ -126,17 +126,20 @@ def test_tactical_minimalism_ui_rbac_and_donation_formatting(tmp_path):
         off_cbs = [b["callback_data"] for r in kb_off["inline_keyboard"] for b in r]
         assert "menu_auctions" in off_cbs
 
-    # Donation HTML formatting: <=10 uses <blockquote>, >10 uses <blockquote expandable> + escapes <>&
+    # Donation HTML formatting: <=10 uses plain <blockquote> (no leading newline), >10 uses <blockquote expandable> + escapes <>&
     rows_small = [{"user_id": "1", "username": "A<B>&C", "total": Decimal("50")}]
     rep_small = format_daily_report(date(2026, 12, 22), rows_small)
     assert "🏛 <b>ДОНАТИ В КРАЇНУ • 22.12.26</b>" in rep_small
-    assert "<blockquote>" in rep_small and "<blockquote expandable>" not in rep_small
-    assert "A&lt;B&gt;&amp;C" in rep_small
-    assert "<code>50g</code>" in rep_small
+    assert "<blockquote>1. A&lt;B&gt;&amp;C — <code>50g</code></blockquote>" in rep_small
+    assert "<blockquote expandable>" not in rep_small
+
+    rows_ten = [{"user_id": str(i), "username": f"U{i}", "total": Decimal("10")} for i in range(10)]
+    rep_ten = format_daily_report(date(2026, 12, 22), rows_ten)
+    assert "<blockquote>1." in rep_ten and "<blockquote expandable>" not in rep_ten
 
     rows_big = [{"user_id": str(i), "username": f"U{i}", "total": Decimal("10")} for i in range(12)]
     rep_big = format_weekly_report(date(2026, 12, 14), date(2026, 12, 20), rows_big)
-    assert "<blockquote expandable>" in rep_big
+    assert "<blockquote expandable>1." in rep_big
     assert "Всього: <code>120g</code>" in rep_big
 
     # HTML-safe >4096 split balances blockquote
@@ -163,3 +166,45 @@ def test_set_my_commands_trimmed_to_six():
     asyncio.run(bot.register_commands())
     cmds = [c["command"] for c in captured["commands"]]
     assert cmds == ["menu", "snipe", "battles", "bounties", "donations_today", "donations_week"]
+
+
+def test_donations_sync_edits_in_place_and_uses_unified_keyboard(tmp_path):
+    import bot_handlers
+
+    db = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
+    db.register_user("admin_1", "Admin")
+    bot = MagicMock()
+    bot.subscribers_db = db
+    bot._is_admin = MagicMock(return_value=True)
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+    bot.send_message = AsyncMock()
+
+    svc = MagicMock()
+    svc.country_id = "c_ua"
+    svc.db.has_any_baseline = MagicMock(return_value=True)
+    svc.sync_transactions = AsyncMock(return_value=2)
+    svc.build_daily_report = MagicMock(return_value="🏛 <b>ДОНАТИ В КРАЇНУ • 22.12.26</b>\n<blockquote>1. Alpha — <code>10g</code></blockquote>")
+
+    cb = {
+        "id": "cb1",
+        "data": "donations_sync",
+        "from": {"id": 123, "first_name": "Admin"},
+        "message": {"chat": {"id": 123}, "message_id": 42},
+    }
+    with patch("donation_service.get_donation_monitor_service", return_value=svc):
+        asyncio.run(bot_handlers.handle_callback_query(bot, cb))
+
+    bot.send_message.assert_not_awaited()
+    bot.edit_message.assert_awaited_once()
+    call_args = bot.edit_message.await_args.args
+    call_kwargs = bot.edit_message.await_args.kwargs
+    assert call_args[0] == "123"
+    assert call_args[1] == 42
+    assert call_args[2].startswith("✅ Синхронізовано (нових: 2).\n\n")
+    kb = call_kwargs.get("reply_markup") or (call_args[3] if len(call_args) > 3 else {})
+    labels = [b["text"] for r in kb["inline_keyboard"] for b in r]
+    assert "📅 Сьогодні" in labels
+    assert "🏠 Меню" in labels
+    assert "🪙 Сьогодні" not in labels
+    assert "🔙 Головне меню" not in labels

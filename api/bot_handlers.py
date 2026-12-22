@@ -521,7 +521,7 @@ async def handle_callback_query(bot: Any, cb: dict):
                 note = f"✅ Синхронізовано (нових: {added})."
             txt = f"{note}\n\n{svc.build_daily_report()}"
         elif data == "donations_today":
-            await bot.answer_callback(cb_id, "🪙 Донати за сьогодні")
+            await bot.answer_callback(cb_id, "📅 Донати за сьогодні")
             txt = svc.build_daily_report()
         else:
             await bot.answer_callback(cb_id, "📊 Донати за тиждень")
@@ -531,11 +531,15 @@ async def handle_callback_query(bot: Any, cb: dict):
         if is_priv:
             kb_rows.append([{"text": "🔄 Синхронізувати зараз", "callback_data": "donations_sync"}])
         kb_rows.append([
-            {"text": "🪙 Сьогодні", "callback_data": "donations_today"},
+            {"text": "📅 Сьогодні", "callback_data": "donations_today"},
             {"text": "📊 Тиждень", "callback_data": "donations_week"},
         ])
-        kb_rows.append([{"text": "🔙 Головне меню", "callback_data": "menu_main"}])
-        await bot.send_message(chat_id, txt, reply_markup={"inline_keyboard": kb_rows})
+        kb_rows.append([{"text": "🏠 Меню", "callback_data": "menu_main"}])
+        reply_markup = {"inline_keyboard": kb_rows}
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, txt, reply_markup=reply_markup)
+        else:
+            await bot.send_message(chat_id, txt, reply_markup=reply_markup)
         return
 
     elif data == "menu_bounty_focus_select":

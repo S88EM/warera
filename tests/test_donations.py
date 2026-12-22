@@ -181,11 +181,9 @@ def test_formatting_daily_weekly_sorting_and_empty_states():
     )
     assert daily == (
         "🏛 <b>ДОНАТИ В КРАЇНУ • 21.12.26</b>\n"
-        "<blockquote>\n"
-        "1. alpha — <code>50g</code>\n"
+        "<blockquote>1. alpha — <code>50g</code>\n"
         "2. Luc1fer — <code>50g</code>\n"
-        "3. M1ph — <code>20g</code>\n"
-        "</blockquote>\n"
+        "3. M1ph — <code>20g</code></blockquote>\n"
         "Всього: <code>120g</code>"
     )
     assert format_daily_report(date(2026, 12, 21), []) == (
@@ -203,10 +201,8 @@ def test_formatting_daily_weekly_sorting_and_empty_states():
     )
     assert weekly == (
         "🏛 <b>ТИЖНЕВИЙ ЗВІТ • 21.12.26 – 27.12.26</b>\n"
-        "<blockquote>\n"
-        "1. Luc1fer — <code>350g</code>\n"
-        "2. M1ph — <code>140g</code>\n"
-        "</blockquote>\n"
+        "<blockquote>1. Luc1fer — <code>350g</code>\n"
+        "2. M1ph — <code>140g</code></blockquote>\n"
         "Всього: <code>490g</code>"
     )
     assert format_weekly_report(date(2026, 12, 21), date(2026, 12, 27), []) == (

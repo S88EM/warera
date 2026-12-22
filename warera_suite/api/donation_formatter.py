@@ -35,7 +35,7 @@ def _build_rows_block(rows: List[Dict[str, Any]]) -> tuple[str, Decimal]:
         item_lines.append(f"{idx}. {uname} — <code>{format_gold_amount(amt)}</code>")
 
     tag_open = "<blockquote expandable>" if len(sorted_rows) > 10 else "<blockquote>"
-    block = f"{tag_open}\n" + "\n".join(item_lines) + "\n</blockquote>"
+    block = f"{tag_open}" + "\n".join(item_lines) + "</blockquote>"
     return block, grand_total
 
 

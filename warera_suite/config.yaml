@@ -1,6 +1,6 @@
 name: "WarEra Suite"
 slug: "warera_suite"
-version: "2.3.101"
+version: "2.3.102"
 description: "Автономний комплекс для WarEra: Штаб клану (підбір білда за ринковою ціною), Purple Sniper, контракти та баунті в Telegram"
 url: "https://warera.io"
 arch:
