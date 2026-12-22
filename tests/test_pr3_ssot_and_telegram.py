@@ -159,9 +159,15 @@ def test_escaping_copy_and_pluralization():
     fake_db.get_user_prefs.return_value = {"sniper_alerts": True}
     fake_db.get_user_threshold.return_value = 75000
     fake_db.get_user_sniper_minutes.return_value = 10
+    fake_db.get_user_tier_settings.side_effect = lambda _cid, tier: (
+        {"enabled": False, "max_damage": 350000, "minutes": 20}
+        if tier == "t5"
+        else {"enabled": False, "max_damage": 1000000, "minutes": 25}
+    )
+    fake_db.is_quiet_hours_enabled.return_value = False
     txt = bot_formatter.build_sniper_menu_text(fake_db, "123")
     assert "15–10" not in txt
-    assert "≤ 10 хв" in txt
+    assert "≤ <code>10 хв</code>" in txt
 
 
 def test_refresh_live_gear_prices_updates_economics():

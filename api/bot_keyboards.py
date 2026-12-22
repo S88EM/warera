@@ -61,8 +61,7 @@ def build_alerts_hub_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
                 {"text": f"{'🟢' if quiet_on else '⚪️'} Тихий 22–10", "callback_data": "toggle_quiet_hours"},
             ],
             [
-                {"text": f"⚔️ Поріг: ≤ {formatted_th}", "callback_data": "sniper_menu_threshold"},
-                {"text": f"⏱ Вікно: ≤ {user_mins} хв", "callback_data": "sniper_menu_minutes"},
+                {"text": "🎯 Снайпер дропу (T4/T5/T6)", "callback_data": "menu_sniper"},
             ],
             [
                 {"text": f"{'🟢' if pill_on else '⚪️'} Пігулка XX:55", "callback_data": "pill_toggle_alerts"},
@@ -92,22 +91,70 @@ def build_donations_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = 
     return {"inline_keyboard": rows}
 
 
+def _short_dmg_btn(val: int) -> str:
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:g}M"
+    if val >= 1_000:
+        return f"{val // 1_000}k"
+    return str(val)
+
+
 def build_sniper_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None) -> dict:
-    user_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
-    user_mins = subscribers_db.get_user_sniper_minutes(chat_id) if chat_id else 20
-    formatted_th = f"{user_th // 1000}k" if user_th < 1_000_000 else f"{user_th // 1_000_000}M"
+    prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
+    t4_on = bool(prefs.get("sniper_alerts", True))
+    t4_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
+    t4_mins = subscribers_db.get_user_sniper_minutes(chat_id) if chat_id else 20
+
+    t5_cfg = subscribers_db.get_user_tier_settings(chat_id, "t5") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 350000, "minutes": 20}
+    t6_cfg = subscribers_db.get_user_tier_settings(chat_id, "t6") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 1000000, "minutes": 25}
 
     return {
         "inline_keyboard": [
             [
-                {"text": f"🎯 Снайп (≤ {user_mins} хв)", "callback_data": "sniper_cmd_snipe"},
-                {"text": "⚔️ Усі битви", "callback_data": "sniper_cmd_battles"},
+                {"text": f"{'🟢' if t4_on else '⚪️'} 🟣 T4", "callback_data": "tier_toggle_t4"},
+                {"text": f"{'🟢' if t5_cfg['enabled'] else '⚪️'} 🟡 T5", "callback_data": "tier_toggle_t5"},
+                {"text": f"{'🟢' if t6_cfg['enabled'] else '⚪️'} 🔴 T6", "callback_data": "tier_toggle_t6"},
             ],
             [
-                {"text": f"⚙️ Поріг: ≤ {formatted_th}", "callback_data": "sniper_menu_threshold"},
-                {"text": f"⏱ Вікно: ≤ {user_mins} хв", "callback_data": "sniper_menu_minutes"},
+                {"text": f"🟣 Ліміт: ≤ {_short_dmg_btn(t4_th)}", "callback_data": "sniper_menu_threshold"},
+                {"text": f"🟣 Вікно: ≤ {t4_mins} хв", "callback_data": "sniper_menu_minutes"},
             ],
-            _nav_row("menu_alerts", "menu_sniper"),
+            [
+                {"text": f"🟡 Ліміт: ≤ {_short_dmg_btn(int(t5_cfg['max_damage']))}", "callback_data": "tier_menu_th_t5"},
+                {"text": f"🟡 Вікно: ≤ {int(t5_cfg['minutes'])} хв", "callback_data": "tier_menu_mins_t5"},
+            ],
+            [
+                {"text": f"🔴 Ліміт: ≤ {_short_dmg_btn(int(t6_cfg['max_damage']))}", "callback_data": "tier_menu_th_t6"},
+                {"text": f"🔴 Вікно: ≤ {int(t6_cfg['minutes'])} хв", "callback_data": "tier_menu_mins_t6"},
+            ],
+            _nav_row("menu_main", "menu_sniper"),
+        ]
+    }
+
+
+def build_tier_threshold_keyboard(tier: str) -> dict:
+    t = str(tier).lower()
+    if t == "t6":
+        presets = [("500k", 500_000), ("1M", 1_000_000), ("1.5M", 1_500_000)]
+    else:
+        presets = [("200k", 200_000), ("350k", 350_000), ("500k", 500_000)]
+    return {
+        "inline_keyboard": [
+            [{"text": lbl, "callback_data": f"tier_set_th_{t}_{val}"} for lbl, val in presets],
+            [{"text": "✏️ Свій", "callback_data": f"tier_set_th_custom_{t}"}],
+            _nav_row("menu_sniper", f"tier_menu_th_{t}"),
+        ]
+    }
+
+
+def build_tier_minutes_keyboard(tier: str) -> dict:
+    t = str(tier).lower()
+    mins_list = [10, 15, 25, 30] if t == "t6" else [10, 15, 20, 30]
+    return {
+        "inline_keyboard": [
+            [{"text": f"{m} хв", "callback_data": f"tier_set_mins_{t}_{m}"} for m in mins_list],
+            [{"text": "✏️ Свій", "callback_data": f"tier_set_mins_custom_{t}"}],
+            _nav_row("menu_sniper", f"tier_menu_mins_{t}"),
         ]
     }
 
@@ -245,6 +292,10 @@ def build_group_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = None
             [
                 {"text": f"{'🟢' if ev.get('sniper', True) else '⚪️'} Фіол", "callback_data": "group_toggle_ev_sniper"},
                 {"text": f"{'🟢' if ev.get('bounty', True) else '⚪️'} Баунті", "callback_data": "group_toggle_ev_bounty"},
+            ],
+            [
+                {"text": f"{'🟢' if ev.get('t5', False) else '⚪️'} 🟡 Жовті (T5)", "callback_data": "group_toggle_ev_t5"},
+                {"text": f"{'🟢' if ev.get('t6', False) else '⚪️'} 🔴 Червоні (T6)", "callback_data": "group_toggle_ev_t6"},
             ],
             [
                 {"text": f"{'🟢' if ev.get('auction', True) else '⚪️'} Аукціони", "callback_data": "group_toggle_ev_auction"},

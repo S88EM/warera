@@ -101,6 +101,19 @@ def calculate_roll_quality(item_code: str, skills: dict) -> float:
     return round(sum(qualities) / len(qualities), 1) if qualities else 50.0
 
 
+DEFAULT_DROP_ICON_BASE_URL = "https://media.warera.io/images/itemsv2"
+TIER_DEFAULT_ICON_CODES = {
+    "t4": "sniper",
+    "t5": "case1",
+    "t6": "case2",
+}
+_TIER_ICON_ALIASES = {
+    "t4": "t4", "4": "t4", "epic": "t4", "purple": "t4",
+    "t5": "t5", "5": "t5", "legendary": "t5", "gold": "t5", "yellow": "t5",
+    "t6": "t6", "6": "t6", "mythic": "t6", "red": "t6",
+}
+
+
 def get_item_image_url(item_code: str) -> str:
     """Get the official WarEra CDN image URL for an item code."""
     base = item_code
@@ -108,7 +121,41 @@ def get_item_image_url(item_code: str) -> str:
         if item_code.startswith(prefix):
             base = prefix
             break
-    return f"https://media.warera.io/images/itemsv2/{base}.png"
+    return f"{DEFAULT_DROP_ICON_BASE_URL}/{base}.png"
+
+
+def resolve_drop_icon_url(tier: str, item_code: str | None = None) -> str | None:
+    """Resolves a public HTTPS icon URL for a specific drop item or tier case fallback."""
+    import os
+    import sys
+
+    base_url = os.getenv("DROP_ICON_BASE_URL", "").strip()
+    if not base_url:
+        cfg = sys.modules.get("config")
+        base_url = str(getattr(cfg, "DROP_ICON_BASE_URL", "") or "").strip() if cfg else ""
+    if not base_url:
+        base_url = DEFAULT_DROP_ICON_BASE_URL
+    base_url = base_url.rstrip("/")
+    if not base_url.startswith("https://"):
+        return None
+
+    clean_code = str(item_code or "").strip()
+    if clean_code:
+        # Guard against unexpected path characters
+        safe_code = "".join(ch for ch in clean_code if ch.isalnum() or ch in ("_", "-"))
+        if safe_code:
+            base = safe_code
+            for prefix in ("boots", "helmet", "chest", "pants", "gloves"):
+                if safe_code.lower().startswith(prefix):
+                    base = prefix
+                    break
+            return f"{base_url}/{base}.png"
+
+    norm_tier = _TIER_ICON_ALIASES.get(str(tier or "").strip().lower())
+    fallback = TIER_DEFAULT_ICON_CODES.get(norm_tier or "")
+    if fallback:
+        return f"{base_url}/{fallback}.png"
+    return None
 
 
 RARITY_CONFIG = {

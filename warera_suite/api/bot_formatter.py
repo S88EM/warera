@@ -27,10 +27,11 @@ def _short_dmg(val: int) -> str:
 
 def build_panel_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
-    sniper_on = user_prefs.get("sniper_alerts", True)
+    sniper_on = bool(user_prefs.get("sniper_alerts", True))
     contract_on = user_prefs.get("contract_alerts", False)
     user_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
-    user_mins = subscribers_db.get_user_sniper_minutes(chat_id) if chat_id else getattr(config, "SNIPER_WINDOW_MINUTES", 20)
+    t5_cfg = subscribers_db.get_user_tier_settings(chat_id, "t5") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 350000}
+    t6_cfg = subscribers_db.get_user_tier_settings(chat_id, "t6") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 1000000}
     min_rate = subscribers_db.get_user_min_bounty_rate(chat_id) if chat_id else 0.0
     rate_display = f"≥ {min_rate:g}g" if min_rate > 0 else "всі"
 
@@ -41,38 +42,51 @@ def build_panel_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     pill_quiet = bool(user_prefs.get("pill_quiet_mode", False))
     quiet_on = subscribers_db.is_quiet_hours_enabled(chat_id) if (chat_id and hasattr(subscribers_db, "is_quiet_hours_enabled")) else False
 
-    sniper_dot = "🟢" if sniper_on else "⚪️"
+    tier_parts = []
+    if sniper_on:
+        tier_parts.append(f"🟣{_short_dmg(user_th)}")
+    if t5_cfg.get("enabled"):
+        tier_parts.append(f"🟡{_short_dmg(int(t5_cfg.get('max_damage') or 350000))}")
+    if t6_cfg.get("enabled"):
+        tier_parts.append(f"🔴{_short_dmg(int(t6_cfg.get('max_damage') or 1000000))}")
+    if tier_parts:
+        sniper_line = f"🟢 Снайпер: {' • '.join(tier_parts)}"
+    else:
+        sniper_line = "⚪️ Снайпер: <b>ВИМК.</b>"
+
     bounty_dot = "🟢" if (contract_on or focused_list) else "⚪️"
     pill_dot = "🟡" if (pill_on and pill_quiet) else ("🟢" if pill_on else "⚪️")
     quiet_dot = "🟢" if quiet_on else "⚪️"
 
-    lines = [
-        "<b>WARERA • ПАНЕЛЬ БІЙЦЯ</b>",
-        "<blockquote>",
-        f"{sniper_dot} Снайпер: ≤ <code>{_short_dmg(user_th)}</code> • <code>≤ {user_mins} хв</code>",
-        f"{bounty_dot} Баунті: <code>{rate_display}</code> • {source_str}",
-        f"{pill_dot} Пігулка XX:55 • {quiet_dot} Тихий <code>22–10</code>",
-        "</blockquote>",
-    ]
-    return "\n".join(lines)
+    return (
+        "<b>WARERA • ПАНЕЛЬ БІЙЦЯ</b>\n"
+        f"<blockquote>{sniper_line}\n"
+        f"{bounty_dot} Баунті: <code>{rate_display}</code> • {source_str}\n"
+        f"{pill_dot} Пігулка XX:55 • {quiet_dot} Тихий <code>22–10</code></blockquote>"
+    )
 
 
 def build_sniper_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) -> str:
     user_prefs = subscribers_db.get_user_prefs(chat_id) if chat_id else {}
-    sniper_on = user_prefs.get("sniper_alerts", True)
-    user_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
-    user_mins = subscribers_db.get_user_sniper_minutes(chat_id) if chat_id else 20
-    formatted_max = format_int(user_th)
-    status_text = "🟢 УВІМК." if sniper_on else "⚪️ ВИМК."
-    window_label = f"≤ {user_mins} хв" if user_mins <= 15 else f"15–{user_mins} хв"
+    t4_on = bool(user_prefs.get("sniper_alerts", True))
+    t4_th = subscribers_db.get_user_threshold(chat_id) if chat_id else getattr(config, "SNIPER_MAX_DAMAGE", 75000)
+    t4_mins = subscribers_db.get_user_sniper_minutes(chat_id) if chat_id else 20
 
+    t5_cfg = subscribers_db.get_user_tier_settings(chat_id, "t5") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 350000, "minutes": 20}
+    t6_cfg = subscribers_db.get_user_tier_settings(chat_id, "t6") if (chat_id and hasattr(subscribers_db, "get_user_tier_settings")) else {"enabled": False, "max_damage": 1000000, "minutes": 25}
+    quiet_on = subscribers_db.is_quiet_hours_enabled(chat_id) if (chat_id and hasattr(subscribers_db, "is_quiet_hours_enabled")) else False
+
+    def _row(dot: str, label: str, on: bool, dmg: int, mins: int) -> str:
+        st = "🟢" if on else "⚪️"
+        return f"{st} {dot} <b>{label}</b>: ≤ <code>{_short_dmg(int(dmg))}</code> • ≤ <code>{int(mins)} хв</code>"
+
+    quiet_str = "🟢 УВІМК." if quiet_on else "⚪️ ВИМК."
     return (
-        "🎯 <b>СНАЙПЕР ФІОЛЕТОВОГО ДРОПУ</b>\n"
-        "<blockquote>\n"
-        f"Статус: <b>{status_text}</b>\n"
-        f"Поріг: ≤ <code>{formatted_max}</code> шкоди\n"
-        f"Вікно: <code>{window_label}</code> до кінця раунду\n"
-        "</blockquote>"
+        "🎯 <b>СНАЙПЕР ДРОПУ</b>\n"
+        f"<blockquote>{_row('🟣', 'T4 Фіол', t4_on, t4_th, t4_mins)}\n"
+        f"{_row('🟡', 'T5 Лега', bool(t5_cfg['enabled']), int(t5_cfg['max_damage']), int(t5_cfg['minutes']))}\n"
+        f"{_row('🔴', 'T6 Міфік', bool(t6_cfg['enabled']), int(t6_cfg['max_damage']), int(t6_cfg['minutes']))}\n"
+        f"Тихий режим: <b>{quiet_str}</b> (<code>22:00–10:00</code>)</blockquote>"
     )
 
 
@@ -132,6 +146,8 @@ def build_group_menu_text(subscribers_db: Any, chat_id: Optional[str] = None) ->
         f"Статус: <b>{en_dot}</b> • Формат: <code>{fmt_lbl}</code>\n"
         f"Ціль: <code>{target_str}</code>\n"
         f"Події: {'🟢' if ev.get('sniper', True) else '⚪️'} фіол • "
+        f"{'🟢' if ev.get('t5', False) else '⚪️'} T5 • "
+        f"{'🟢' if ev.get('t6', False) else '⚪️'} T6 • "
         f"{'🟢' if ev.get('bounty', True) else '⚪️'} баунті • "
         f"{'🟢' if ev.get('auction', True) else '⚪️'} аукціони • "
         f"{'🟢' if ev.get('contract_won', True) else '⚪️'} взятий\n"
@@ -197,12 +213,18 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
     formatted_max = format_int(max_dmg)
 
     if sniper_only:
+        tier_meta = (("t6", "🔴", "T6"), ("t5", "🟡", "T5"), ("t4", "🟣", "T4"))
         target_battles = [
             b for b in battles
             if b.get("type") != "tournament"
             and b.get("timing", {}).get("isSniperWindow")
-            and b.get("roundCutoff", {}).get("has_purple")
-            and (b.get("roundCutoff", {}).get("min_damage_for_purple") or 0) <= max_dmg
+            and (
+                (b.get("roundCutoff", {}).get("has_purple") and (b.get("roundCutoff", {}).get("min_damage_for_purple") or 0) <= max_dmg)
+                or any(
+                    isinstance((b.get("dropTargets") or {}).get(tk), dict) and (b.get("dropTargets") or {}).get(tk, {}).get("has_drop")
+                    for tk in ("t5", "t6")
+                )
+            )
         ]
         if not target_battles:
             exceeded = [
@@ -295,10 +317,18 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
 
         entry = [f"{dot} <b>{idx}. {reg}</b> (<i>{btype}</i> • Р#<code>{r_num}</code> • <code>~{eta_clean}</code>)"]
         entry.append(f"   {att} (<code>{att_pts}</code>) vs {dff} (<code>{def_pts}</code>)")
-        if rc.get("has_purple"):
+        dt = b.get("dropTargets") or {}
+        tier_badges = []
+        for tk, t_ico, t_lbl in (("t4", "🟣", "T4"), ("t5", "🟡", "T5"), ("t6", "🔴", "T6")):
+            tinfo = dt.get(tk)
+            if isinstance(tinfo, dict) and tinfo.get("has_drop"):
+                tier_badges.append(f"{t_ico} {t_lbl}: <code>{format_int(tinfo.get('min_damage'))}</code>")
+        if tier_badges:
+            entry.append("   " + " • ".join(tier_badges))
+        elif rc.get("has_purple"):
             dmg = format_int(rc["min_damage_for_purple"])
             item = escape_html(rc["last_purple_item"]["name"])
-            entry.append(f"   Раунд: <code>{dmg}</code> (#<code>{rc['cutoff_rank']}</code> • {item})")
+            entry.append(f"   🟣 Раунд: <code>{dmg}</code> (#<code>{rc['cutoff_rank']}</code> • {item})")
         if bc.get("has_purple"):
             b_dmg = format_int(bc["min_damage_for_purple"])
             b_item = escape_html(bc["last_purple_item"]["name"])
@@ -306,7 +336,8 @@ def format_battles_text(battles: List[Dict[str, Any]], sniper_only: bool, max_dm
         entry.append(f"   <a href=\"{b['wareraUrl']}\">Відкрити на WarEra ↗</a>")
         blocks.append("\n".join(entry))
 
-    return f"{header}\n<blockquote expandable>\n" + "\n\n".join(blocks) + "\n</blockquote>"
+    tag_open = "<blockquote expandable>" if len(blocks) > 10 else "<blockquote>"
+    return f"{header}\n{tag_open}" + "\n\n".join(blocks) + "</blockquote>"
 
 
 def format_contracts_text(contracts: List[Dict[str, Any]], user_min: float, focused: Optional[Dict[str, Any]]) -> str:

@@ -17,6 +17,7 @@ import httpx
 import config
 from battle_analyzer import get_shared_battle_analyzer, WarEraBattleAnalyzer
 from data_manager import get_data_file
+from equipment_data import resolve_drop_icon_url
 from subscribers_db import SubscribersDB, get_shared_subscribers_db
 from telegram_base import TelegramSender, escape_html, format_int
 
@@ -50,6 +51,7 @@ class BattleSniperWorker:
         self.alerted_group_bounties: Set[str] = set()
         self.alerted_user_auctions: Set[str] = set()
         self.alerted_won_contracts: Set[str] = set()
+        self.alerted_tier_drops: Set[str] = set()
         self._missing_battle_cycles: Dict[str, int] = {}
         self.base_tick_seconds: int = 10
         self.tick_count: int = 0
@@ -79,6 +81,7 @@ class BattleSniperWorker:
                 "alerted_group_bounties",
                 "alerted_user_auctions",
                 "alerted_won_contracts",
+                "alerted_tier_drops",
             ):
                 vals = data.get(attr, [])
                 if isinstance(vals, list):
@@ -102,6 +105,7 @@ class BattleSniperWorker:
                 "alerted_group_bounties": _trim(self.alerted_group_bounties),
                 "alerted_user_auctions": _trim(self.alerted_user_auctions),
                 "alerted_won_contracts": _trim(self.alerted_won_contracts),
+                "alerted_tier_drops": _trim(self.alerted_tier_drops),
             }
             tmp_path = self._dedup_path.with_name(f".{self._dedup_path.name}.{os.getpid()}.tmp")
             with open(tmp_path, "w", encoding="utf-8") as f:
@@ -127,7 +131,29 @@ class BattleSniperWorker:
     def format_dmg(self, val: Optional[int]) -> str:
         return format_int(val)
 
-    async def send_telegram_alert(self, chat_id: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗", reply_markup: Optional[Dict[str, Any]] = None, message_thread_id: Optional[int] = None):
+    @staticmethod
+    def build_drop_icon_preview(tier: str, item_code: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Builds Telegram Bot API 7.0+ link_preview_options for a compact item/case icon."""
+        icon_url = resolve_drop_icon_url(tier, item_code)
+        if not icon_url:
+            return None
+        return {
+            "is_disabled": False,
+            "url": icon_url,
+            "prefer_small_media": True,
+            "show_above_text": False,
+        }
+
+    async def send_telegram_alert(
+        self,
+        chat_id: str,
+        text: str,
+        battle_url: str,
+        btn_text: str = "⚔️ Відкрити битву на WarEra ↗",
+        reply_markup: Optional[Dict[str, Any]] = None,
+        message_thread_id: Optional[int] = None,
+        link_preview_options: Optional[Dict[str, Any]] = None,
+    ):
         if not str(chat_id).startswith("-") and self.subscribers_db.is_in_quiet_hours(str(chat_id)):
             logger.debug(f"Skipping DM alert to {chat_id} due to quiet hours (22:00-10:00)")
             return
@@ -151,17 +177,27 @@ class BattleSniperWorker:
             message_thread_id=message_thread_id,
             parse_mode="HTML",
             disable_web_page_preview=False,
+            link_preview_options=link_preview_options,
         )
         if msg_id is not None:
             self.total_alerts_sent += 1
 
-    async def _maybe_send_group_ping(self, cid: str, event_type: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗"):
+    async def _maybe_send_group_ping(
+        self,
+        cid: str,
+        event_type: str,
+        text: str,
+        battle_url: str,
+        btn_text: str = "⚔️ Відкрити битву на WarEra ↗",
+        link_preview_options: Optional[Dict[str, Any]] = None,
+    ):
         """Sends a duplicate alert with user ping to the configured group chat/topic if enabled."""
         try:
             gs = self.subscribers_db.get_user_group_settings(cid)
             if not gs.get("enabled") or not gs.get("group_chat_id"):
                 return
-            if not gs.get("events", {}).get(event_type, True):
+            default_ev = False if event_type in ("t5", "t6") else True
+            if not gs.get("events", {}).get(event_type, default_ev):
                 return
             ping = self.subscribers_db.format_user_ping(cid)
             group_text = f"🔔 {ping}\n\n{text}"
@@ -171,6 +207,7 @@ class BattleSniperWorker:
                 battle_url,
                 btn_text=btn_text,
                 message_thread_id=gs.get("topic_id"),
+                link_preview_options=link_preview_options,
             )
         except Exception as e:
             logger.error(f"Failed to send group ping for {cid}: {e}")
@@ -526,14 +563,115 @@ class BattleSniperWorker:
 
         lines = [
             f"🟣 {urgent_tag}<b>ФІОЛЕТОВИЙ ДРОП • {safe_reg}</b>",
-            "<blockquote>",
-            f"<i>{btype}</i> • Р#<code>{r_num}</code> • До кінця: <code>~{mins} хв</code>",
-            f"Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (ранг #<code>{cutoff_rank}</code>)",
-            f"Лут: {safe_item} • Тримає: <code>{safe_holder}</code>",
-            f"Для перехоплення: від <code>{self.format_dmg(min_dmg + 1)}</code> шкоди",
-            "</blockquote>",
+            f"<blockquote><i>{btype}</i> • Р#<code>{r_num}</code> • До кінця: <code>~{mins} хв</code>\n"
+            f"Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (ранг #<code>{cutoff_rank}</code>)\n"
+            f"Лут: {safe_item} • Тримає: <code>{safe_holder}</code>\n"
+            f"Для перехоплення: від <code>{self.format_dmg(min_dmg + 1)}</code> шкоди</blockquote>",
         ]
         return "\n".join(lines)
+
+    @staticmethod
+    def _extract_tier_target(battle: Dict[str, Any], tier: str) -> Optional[Dict[str, Any]]:
+        dt = (battle.get("dropTargets") or {}).get(tier)
+        if isinstance(dt, dict) and dt.get("has_drop"):
+            return dt
+        rc_tc = (battle.get("roundCutoff") or {}).get("tier_cutoffs") or {}
+        bc_tc = (battle.get("battleCutoff") or {}).get("tier_cutoffs") or {}
+        chosen = rc_tc.get(tier) if (rc_tc.get(tier) or {}).get("has_drop") else bc_tc.get(tier)
+        if isinstance(chosen, dict) and chosen.get("has_drop"):
+            return {
+                "tier": tier,
+                "side": "merged",
+                "has_drop": True,
+                "min_damage": int(chosen.get("min_damage") or 0),
+                "needed_damage": int(chosen.get("needed_damage") or 1),
+                "cutoff_rank": chosen.get("cutoff_rank"),
+                "item_code": chosen.get("item_code"),
+                "item_name": chosen.get("item_name"),
+                "icon_url": chosen.get("icon_url") or resolve_drop_icon_url(tier, chosen.get("item_code")),
+                "holder": chosen.get("holder"),
+                "eta_minutes": (battle.get("timing") or {}).get("minutesLeft", 999),
+            }
+        return None
+
+    def _get_fighter_readiness_text(self, cid: str, threshold_dmg: int, clan_report: Optional[Dict[str, Any]]) -> str:
+        prefs = self.subscribers_db.get_user_prefs(cid)
+        fname = str(prefs.get("fighter_username") or "").strip().lower()
+        if not fname:
+            return "боєць не прив'язаний (налаштуй у <code>Мої алерти</code>)"
+        members = (clan_report or {}).get("members") if isinstance(clan_report, dict) else None
+        if not isinstance(members, list):
+            return f"<code>{escape_html(prefs.get('fighter_username'))}</code> (очікую дані клану)"
+        m = next((x for x in members if str(x.get("username") or "").strip().lower() == fname), None)
+        if not m:
+            return f"<code>{escape_html(prefs.get('fighter_username'))}</code> (не знайдено в складі)"
+        hp_curr = int(round(float(m.get("health_curr") or 0)))
+        hp_max = int(round(float(m.get("health_max") or 0)))
+        salvo = int(round(float(m.get("pill_instant_fish_dmg") or m.get("start_salvo_dmg") or 0)))
+        ready_icon = "🟢" if salvo >= threshold_dmg else "🟡"
+        return f"{ready_icon} HP <code>{hp_curr}/{hp_max}</code> • залп <code>{self.format_dmg(salvo)}</code>"
+
+    @staticmethod
+    def _eligible_clan_mentions(threshold_dmg: int, clan_report: Optional[Dict[str, Any]]) -> List[str]:
+        members = (clan_report or {}).get("members") if isinstance(clan_report, dict) else None
+        if not isinstance(members, list):
+            return []
+        eligible = []
+        for m in members:
+            if not isinstance(m, dict):
+                continue
+            salvo = float(m.get("pill_instant_fish_dmg") or m.get("start_salvo_dmg") or 0)
+            hp_curr = float(m.get("health_curr") or 0)
+            if salvo >= threshold_dmg and hp_curr > 0 and m.get("username"):
+                eligible.append(f"<code>{escape_html(m['username'])}</code>")
+        return eligible[:12]
+
+    def build_tier_drop_alert_message(
+        self,
+        battle: Dict[str, Any],
+        tier: str,
+        target: Dict[str, Any],
+        user_limit: Optional[int] = None,
+        fighter_status: Optional[str] = None,
+        is_group: bool = False,
+        clan_mentions: Optional[List[str]] = None,
+    ) -> str:
+        t = str(tier or "t5").lower()
+        header_icon, tier_title, tier_tag = (
+            ("🔴", "МІФІЧНИЙ ДРОП", "T6")
+            if t == "t6"
+            else ("🟡", "ЛЕГЕНДАРНИЙ ДРОП", "T5")
+        )
+        reg = escape_html((battle.get("region") or {}).get("name") or "Невідомий регіон")
+        r_num = (battle.get("round") or {}).get("number", 1)
+        eta = target.get("eta_minutes", (battle.get("timing") or {}).get("minutesLeft", 0))
+        side = str(target.get("side") or "merged").lower()
+        if side == "attacker":
+            side_uk = "Атака"
+            country = escape_html((battle.get("attacker") or {}).get("name") or "—")
+        elif side == "defender":
+            side_uk = "Оборона"
+            country = escape_html((battle.get("defender") or {}).get("name") or "—")
+        else:
+            side_uk = "Обидві"
+            att = escape_html((battle.get("attacker") or {}).get("name") or "—")
+            dff = escape_html((battle.get("defender") or {}).get("name") or "—")
+            country = f"{att} / {dff}"
+        min_dmg = int(target.get("min_damage") or 0)
+
+        header = f"{header_icon} <b>{tier_title} • {reg}</b>"
+        line1 = f"Сторона: <b>{side_uk}</b> ({country}) • Р#<code>{r_num}</code> • <code>~{eta} хв</code>"
+        if is_group:
+            line2 = f"Поріг {tier_tag}: <code>{self.format_dmg(min_dmg)}</code> шкоди"
+            msg = f"{header}\n<blockquote>{line1}\n{line2}</blockquote>"
+            if clan_mentions:
+                msg += "\n" + "Готові бійці: " + ", ".join(clan_mentions)
+            return msg
+
+        lim_str = self.format_dmg(user_limit) if user_limit is not None else "—"
+        line2 = f"Поріг {tier_tag}: <code>{self.format_dmg(min_dmg)}</code> шкоди (твій ліміт: <code>{lim_str}</code>)"
+        line3 = f"Твій стан: {fighter_status or 'не прив\'язаний'}"
+        return f"{header}\n<blockquote>{line1}\n{line2}\n{line3}</blockquote>"
 
     async def check_battles_cycle(self):
         """Single check cycle of all active battles."""
@@ -684,10 +822,14 @@ class BattleSniperWorker:
                     if not rc.get("has_purple") and battle.get("battleCutoff", {}).get("has_purple"):
                         rc = battle.get("battleCutoff") or {}
                     min_dmg = rc.get("min_damage_for_purple") or 0
+                    t4_item_code = (rc.get("last_purple_player") or {}).get("item_code")
+                    t4_preview = self.build_drop_icon_preview("t4", t4_item_code)
                     url = battle.get("wareraUrl", f"https://app.warera.io/battle/{battle.get('battleId')}")
                     cached_msg: Optional[str] = None
 
                     for cid in target_chat_ids:
+                        if self.subscribers_db.is_drop_battle_ignored(cid, "t4", battle.get("battleId", "")):
+                            continue
                         user_alert_key = f"{alert_key}_{cid}"
                         if user_alert_key in self.alerted_user_rounds:
                             continue
@@ -700,14 +842,120 @@ class BattleSniperWorker:
                                 cached_msg = self.build_alert_message(battle)
                             logger.info(f"🚨 Firing sniper alert for {battle.get('region', {}).get('name', 'Battle')} to {cid} (min_dmg: {min_dmg} <= th: {user_th}, mins: {mins_left} <= {user_mins})")
                             try:
-                                await self.send_telegram_alert(cid, cached_msg, url)
-                                await self._maybe_send_group_ping(cid, "sniper", cached_msg, url)
+                                await self.send_telegram_alert(cid, cached_msg, url, link_preview_options=t4_preview)
+                                await self._maybe_send_group_ping(cid, "sniper", cached_msg, url, link_preview_options=t4_preview)
                                 self.alerted_user_rounds.add(user_alert_key)
                                 await asyncio.sleep(0.05)  # Telegram broadcast throttling
                             except Exception as e:
                                 logger.error(f"Failed to deliver to {cid}: {e}")
                         else:
                             logger.debug(f"Skipping alert for {cid}: min_dmg {min_dmg} > {user_th} or mins {mins_left} > {user_mins}")
+
+        # 1b. Process T5 (Legendary) & T6 (Mythic) drop sniper alerts (tier-scoped persistent dedup)
+        active_tier_prefixes: Set[str] = set()
+        t5_cids = self.subscribers_db.get_tier_sniper_chat_ids("t5")
+        t6_cids = self.subscribers_db.get_tier_sniper_chat_ids("t6")
+        auth_for_groups = self.subscribers_db.get_all_authorized_chat_ids()
+        tier_group_targets: Dict[str, List[tuple[str, Optional[int], str]]] = {"t5": [], "t6": []}
+        seen_tg = {"t5": set(), "t6": set()}
+        for cid in auth_for_groups:
+            gs = self.subscribers_db.get_user_group_settings(cid)
+            g_chat = gs.get("group_chat_id")
+            if not gs.get("enabled") or not g_chat:
+                continue
+            topic_id = gs.get("topic_id")
+            for tk in ("t5", "t6"):
+                if gs.get("events", {}).get(tk, False):
+                    g_key = (str(g_chat), topic_id)
+                    if g_key not in seen_tg[tk]:
+                        seen_tg[tk].add(g_key)
+                        tier_group_targets[tk].append((str(g_chat), topic_id, cid))
+
+        if t5_cids or t6_cids or tier_group_targets["t5"] or tier_group_targets["t6"]:
+            cached_clan_report = None
+            from clan_analyzer import _CLAN_CACHE
+            if isinstance(_CLAN_CACHE.get("default"), dict):
+                cached_clan_report = _CLAN_CACHE.get("default")
+
+            for b in battles:
+                b_id = b.get("battleId")
+                r_id = (b.get("round") or {}).get("id")
+                if not b_id or not r_id or b.get("type") == "tournament":
+                    continue
+                if (b.get("timing") or {}).get("status") == "finished":
+                    continue
+                url = b.get("wareraUrl", f"https://app.warera.io/battle/{b_id}")
+
+                for tk, dm_cids in (("t5", t5_cids), ("t6", t6_cids)):
+                    target = self._extract_tier_target(b, tk)
+                    if not target:
+                        continue
+                    side = str(target.get("side") or "merged")
+                    prefix = f"drop:{tk}:{b_id}:{r_id}:{side}"
+                    active_tier_prefixes.add(prefix)
+                    min_dmg = int(target.get("min_damage") or 0)
+                    eta_mins = int(target.get("eta_minutes", (b.get("timing") or {}).get("minutesLeft", 999)))
+                    preview = self.build_drop_icon_preview(tk, target.get("item_code"))
+                    reply_markup = {
+                        "inline_keyboard": [
+                            [
+                                {"text": "🔗 Відкрити битву", "url": url},
+                                {"text": "🔕 Ігнор", "callback_data": f"drop_ignore_{tk}_{b_id}"},
+                            ]
+                        ]
+                    }
+
+                    for cid in dm_cids:
+                        if self.subscribers_db.is_drop_battle_ignored(cid, tk, b_id):
+                            continue
+                        dedup_key = f"{prefix}:{cid}"
+                        if dedup_key in self.alerted_tier_drops:
+                            continue
+                        user_th = self.subscribers_db.get_user_tier_threshold(cid, tk)
+                        user_mins = self.subscribers_db.get_user_tier_minutes(cid, tk)
+                        if min_dmg <= user_th and eta_mins <= user_mins:
+                            fighter_status = self._get_fighter_readiness_text(cid, min_dmg, cached_clan_report)
+                            msg = self.build_tier_drop_alert_message(
+                                b, tk, target, user_limit=user_th, fighter_status=fighter_status, is_group=False
+                            )
+                            try:
+                                await self.send_telegram_alert(
+                                    cid, msg, url, reply_markup=reply_markup, link_preview_options=preview
+                                )
+                                self.alerted_tier_drops.add(dedup_key)
+                                await asyncio.sleep(0.05)
+                            except Exception as e:
+                                logger.error(f"Failed to deliver {tk} drop alert to {cid}: {e}")
+
+                    for g_chat, topic_id, owner_cid in tier_group_targets[tk]:
+                        g_dedup_key = f"{prefix}:g:{g_chat}:{topic_id}"
+                        if g_dedup_key in self.alerted_tier_drops:
+                            continue
+                        owner_th = self.subscribers_db.get_user_tier_threshold(owner_cid, tk)
+                        owner_mins = self.subscribers_db.get_user_tier_minutes(owner_cid, tk)
+                        if min_dmg <= owner_th and eta_mins <= owner_mins:
+                            mentions = self._eligible_clan_mentions(min_dmg, cached_clan_report)
+                            g_msg = self.build_tier_drop_alert_message(
+                                b, tk, target, is_group=True, clan_mentions=mentions
+                            )
+                            try:
+                                await self.send_telegram_alert(
+                                    g_chat,
+                                    g_msg,
+                                    url,
+                                    reply_markup=reply_markup,
+                                    message_thread_id=topic_id,
+                                    link_preview_options=preview,
+                                )
+                                self.alerted_tier_drops.add(g_dedup_key)
+                                await asyncio.sleep(0.05)
+                            except Exception as e:
+                                logger.error(f"Failed to deliver {tk} group drop alert to {g_chat}: {e}")
+
+            self.alerted_tier_drops = {
+                k for k in self.alerted_tier_drops
+                if any(k.startswith(f"{pfx}:") for pfx in active_tier_prefixes)
+            }
 
         # 2. Process active battle contracts (bounties) with Manual-Override Auto-Bounties:
         #    - Priority country-order bounties go to configured Telegram groups (deduplicated per group/topic).

@@ -234,6 +234,7 @@ class TelegramSender:
         message_thread_id: Optional[int] = None,
         parse_mode: Optional[str] = "HTML",
         disable_web_page_preview: bool = True,
+        link_preview_options: Optional[Dict[str, Any]] = None,
     ) -> Optional[int]:
         if not self.token:
             return None
@@ -243,8 +244,11 @@ class TelegramSender:
             payload: Dict[str, Any] = {
                 "chat_id": chat_id,
                 "text": chunk,
-                "disable_web_page_preview": disable_web_page_preview,
             }
+            if link_preview_options is not None:
+                payload["link_preview_options"] = link_preview_options
+            else:
+                payload["disable_web_page_preview"] = disable_web_page_preview
             if parse_mode:
                 payload["parse_mode"] = parse_mode
             if message_thread_id is not None:
@@ -349,6 +353,7 @@ class BaseTelegramBot:
         message_thread_id: Optional[int] = None,
         parse_mode: Optional[str] = "HTML",
         disable_web_page_preview: bool = True,
+        link_preview_options: Optional[Dict[str, Any]] = None,
     ) -> Optional[int]:
         return await self._sender.send_message(
             chat_id=chat_id,
@@ -357,6 +362,7 @@ class BaseTelegramBot:
             message_thread_id=message_thread_id,
             parse_mode=parse_mode,
             disable_web_page_preview=disable_web_page_preview,
+            link_preview_options=link_preview_options,
         )
 
     async def edit_message(

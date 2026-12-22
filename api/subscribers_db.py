@@ -20,6 +20,12 @@ logger = logging.getLogger("WarEraSubscribersDB")
 _ATOMIC_WRITE_LOCK = threading.RLock()
 _SHARED_SUBSCRIBERS_DB: Optional["SubscribersDB"] = None
 
+TIER_SNIPER_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    "t4": {"enabled": True, "max_damage": 75_000, "minutes": 20, "group_enabled": True},
+    "t5": {"enabled": False, "max_damage": 350_000, "minutes": 20, "group_enabled": False},
+    "t6": {"enabled": False, "max_damage": 1_000_000, "minutes": 25, "group_enabled": False},
+}
+
 
 def _atomic_write_json(target_path: Path, data: Any) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,6 +124,18 @@ class SubscribersDB:
                 user["damage_threshold"] = default_th
             if "sniper_minutes" not in user:
                 user["sniper_minutes"] = default_mins
+            if "t5_alerts" not in user:
+                user["t5_alerts"] = False
+            if "t5_damage_threshold" not in user:
+                user["t5_damage_threshold"] = TIER_SNIPER_DEFAULTS["t5"]["max_damage"]
+            if "t5_sniper_minutes" not in user:
+                user["t5_sniper_minutes"] = TIER_SNIPER_DEFAULTS["t5"]["minutes"]
+            if "t6_alerts" not in user:
+                user["t6_alerts"] = False
+            if "t6_damage_threshold" not in user:
+                user["t6_damage_threshold"] = TIER_SNIPER_DEFAULTS["t6"]["max_damage"]
+            if "t6_sniper_minutes" not in user:
+                user["t6_sniper_minutes"] = TIER_SNIPER_DEFAULTS["t6"]["minutes"]
             if "contract_alerts" not in user:
                 user["contract_alerts"] = False
             if "min_bounty_rate" not in user:
@@ -146,7 +164,7 @@ class SubscribersDB:
             if "group_ping_format" not in user:
                 user["group_ping_format"] = "username"
             if "group_ping_events" not in user:
-                user["group_ping_events"] = {"sniper": True, "bounty": True, "auction": True}
+                user["group_ping_events"] = {"sniper": True, "t5": False, "t6": False, "bounty": True, "auction": True, "contract_won": True}
             if "pill_regen_alerts" not in user:
                 user["pill_regen_alerts"] = False
             if "pill_quiet_mode" not in user:
@@ -175,13 +193,19 @@ class SubscribersDB:
                 "group_chat_id": None,
                 "group_topic_id": None,
                 "group_ping_format": "username",
-                "group_ping_events": {"sniper": True, "bounty": True, "auction": True},
+                "group_ping_events": {"sniper": True, "t5": False, "t6": False, "bounty": True, "auction": True, "contract_won": True},
                 "pill_regen_alerts": False,
                 "pill_quiet_mode": False,
                 "fighter_username": None,
                 "is_contract_officer": False,
                 "damage_threshold": default_th,
                 "sniper_minutes": default_mins,
+                "t5_alerts": False,
+                "t5_damage_threshold": TIER_SNIPER_DEFAULTS["t5"]["max_damage"],
+                "t5_sniper_minutes": TIER_SNIPER_DEFAULTS["t5"]["minutes"],
+                "t6_alerts": False,
+                "t6_damage_threshold": TIER_SNIPER_DEFAULTS["t6"]["max_damage"],
+                "t6_sniper_minutes": TIER_SNIPER_DEFAULTS["t6"]["minutes"],
                 "joined_at": now_str,
                 "last_active": now_str
             }
@@ -232,6 +256,118 @@ class SubscribersDB:
         self.save()
         return mins
 
+    def _tier_keys(self, tier: str) -> tuple[str, str, str, str]:
+        t = str(tier or "t4").strip().lower()
+        if t == "t5":
+            return "t5", "t5_alerts", "t5_damage_threshold", "t5_sniper_minutes"
+        if t == "t6":
+            return "t6", "t6_alerts", "t6_damage_threshold", "t6_sniper_minutes"
+        return "t4", "sniper_alerts", "damage_threshold", "sniper_minutes"
+
+    def get_user_tier_threshold(self, chat_id: str, tier: str) -> int:
+        t, _, th_key, _ = self._tier_keys(tier)
+        if t == "t4":
+            return self.get_user_threshold(chat_id)
+        self._ensure_fresh()
+        user = self.get_user_prefs(str(chat_id).strip())
+        default_th = TIER_SNIPER_DEFAULTS[t]["max_damage"]
+        try:
+            val = int(user.get(th_key) or default_th)
+            return max(1, val)
+        except (ValueError, TypeError):
+            return default_th
+
+    def set_user_tier_threshold(self, chat_id: str, tier: str, threshold: int) -> int:
+        t, _, th_key, _ = self._tier_keys(tier)
+        if t == "t4":
+            return self.set_user_threshold(chat_id, threshold)
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        th = max(1, int(threshold))
+        self._subscribers[cid][th_key] = th
+        self.save()
+        return th
+
+    def get_user_tier_minutes(self, chat_id: str, tier: str) -> int:
+        t, _, _, m_key = self._tier_keys(tier)
+        if t == "t4":
+            return self.get_user_sniper_minutes(chat_id)
+        self._ensure_fresh()
+        user = self.get_user_prefs(str(chat_id).strip())
+        default_m = TIER_SNIPER_DEFAULTS[t]["minutes"]
+        try:
+            val = int(user.get(m_key) or default_m)
+            return max(1, val)
+        except (ValueError, TypeError):
+            return default_m
+
+    def set_user_tier_minutes(self, chat_id: str, tier: str, minutes: int) -> int:
+        t, _, _, m_key = self._tier_keys(tier)
+        if t == "t4":
+            return self.set_user_sniper_minutes(chat_id, minutes)
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        mins = max(1, int(minutes))
+        self._subscribers[cid][m_key] = mins
+        self.save()
+        return mins
+
+    def get_user_tier_settings(self, chat_id: str, tier: str) -> Dict[str, Any]:
+        t, en_key, _, _ = self._tier_keys(tier)
+        user = self.get_user_prefs(str(chat_id).strip())
+        default_en = bool(TIER_SNIPER_DEFAULTS[t]["enabled"])
+        return {
+            "tier": t,
+            "enabled": bool(user.get(en_key, default_en)),
+            "max_damage": self.get_user_tier_threshold(chat_id, t),
+            "minutes": self.get_user_tier_minutes(chat_id, t),
+        }
+
+    def set_user_tier_alerts(self, chat_id: str, tier: str, enabled: bool) -> bool:
+        _, en_key, _, _ = self._tier_keys(tier)
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        val = bool(enabled)
+        self._subscribers[cid][en_key] = val
+        self.save()
+        return val
+
+    def toggle_user_tier_alerts(self, chat_id: str, tier: str) -> bool:
+        cur = self.get_user_tier_settings(chat_id, tier)["enabled"]
+        return self.set_user_tier_alerts(chat_id, tier, not cur)
+
+    def ignore_drop_battle(self, chat_id: str, tier: str, battle_id: str) -> None:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        if cid not in self._subscribers:
+            self.register_user(cid)
+        t = str(tier or "t4").strip().lower()
+        key = f"{t}:{str(battle_id).strip()}"
+        cur = self._subscribers[cid].setdefault("ignored_drop_keys", [])
+        if not isinstance(cur, list):
+            cur = []
+            self._subscribers[cid]["ignored_drop_keys"] = cur
+        if key not in cur:
+            cur.append(key)
+            if len(cur) > 200:
+                self._subscribers[cid]["ignored_drop_keys"] = cur[-200:]
+            self.save()
+
+    def is_drop_battle_ignored(self, chat_id: str, tier: str, battle_id: str) -> bool:
+        self._ensure_fresh()
+        cid = str(chat_id).strip()
+        user = self._subscribers.get(cid, {})
+        t = str(tier or "t4").strip().lower()
+        key = f"{t}:{str(battle_id).strip()}"
+        cur = user.get("ignored_drop_keys", [])
+        return isinstance(cur, list) and key in cur
+
     def get_user_group_settings(self, chat_id: str) -> Dict[str, Any]:
         """Returns group ping settings for this user."""
         self._ensure_fresh()
@@ -239,7 +375,7 @@ class SubscribersDB:
         user = self.get_user_prefs(cid)
         events = user.get("group_ping_events")
         if not isinstance(events, dict):
-            events = {"sniper": True, "bounty": True, "auction": True, "contract_won": True}
+            events = {"sniper": True, "t5": False, "t6": False, "bounty": True, "auction": True, "contract_won": True}
         return {
             "enabled": bool(user.get("group_ping_enabled", False)),
             "group_chat_id": user.get("group_chat_id"),
@@ -247,6 +383,8 @@ class SubscribersDB:
             "ping_format": user.get("group_ping_format") if user.get("group_ping_format") in ("username", "user_id") else "username",
             "events": {
                 "sniper": bool(events.get("sniper", True)),
+                "t5": bool(events.get("t5", False)),
+                "t6": bool(events.get("t6", False)),
                 "bounty": bool(events.get("bounty", True)),
                 "auction": bool(events.get("auction", True)),
                 "contract_won": bool(events.get("contract_won", True)),
@@ -287,8 +425,12 @@ class SubscribersDB:
         cid = str(chat_id).strip()
         if cid not in self._subscribers:
             self.register_user(cid)
-        events = self._subscribers[cid].setdefault("group_ping_events", {"sniper": True, "bounty": True, "auction": True})
-        new_val = not bool(events.get(event_type, True))
+        events = self._subscribers[cid].setdefault(
+            "group_ping_events",
+            {"sniper": True, "t5": False, "t6": False, "bounty": True, "auction": True, "contract_won": True},
+        )
+        default_val = False if event_type in ("t5", "t6") else True
+        new_val = not bool(events.get(event_type, default_val))
         events[event_type] = new_val
         self.save()
         return new_val
@@ -555,19 +697,27 @@ class SubscribersDB:
 
     def get_sniper_chat_ids(self) -> List[str]:
         """Returns all chat IDs who have battle sniping alerts enabled AND are authorized."""
+        return self.get_tier_sniper_chat_ids("t4")
+
+    def get_tier_sniper_chat_ids(self, tier: str) -> List[str]:
+        """Returns all authorized chat IDs with alerts enabled for the specified drop tier (t4/t5/t6)."""
+        t, en_key, _, _ = self._tier_keys(tier)
+        default_en = bool(TIER_SNIPER_DEFAULTS[t]["enabled"])
         self._ensure_fresh()
         res = []
         for cid, u in self._subscribers.items():
-            if u.get("sniper_alerts", True) and self.is_authorized(cid):
+            if u.get(en_key, default_en) and self.is_authorized(cid):
                 res.append(cid)
         return res
 
     def get_max_active_sniper_minutes(self) -> int:
-        """Returns the maximum sniper_minutes threshold across all active sniper subscribers (0 if none)."""
-        cids = self.get_sniper_chat_ids()
-        if not cids:
-            return 0
-        return max(self.get_user_sniper_minutes(cid) for cid in cids)
+        """Returns the maximum sniper window threshold across all active T4/T5/T6 subscribers (0 if none)."""
+        max_mins = 0
+        for tier in ("t4", "t5", "t6"):
+            cids = self.get_tier_sniper_chat_ids(tier)
+            if cids:
+                max_mins = max(max_mins, max(self.get_user_tier_minutes(cid, tier) for cid in cids))
+        return max_mins
 
     def get_contract_chat_ids(self) -> List[str]:
         """Returns all chat IDs who have battle contract alerts enabled OR a focused battle AND are authorized."""

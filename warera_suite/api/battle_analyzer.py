@@ -19,6 +19,7 @@ import httpx
 
 import config
 from data_manager import get_data_file
+from equipment_data import resolve_drop_icon_url
 from warera_client import WarEraClient, get_warera_client
 
 logger = logging.getLogger("WarEraBattleAnalyzer")
@@ -336,6 +337,20 @@ class WarEraBattleAnalyzer:
         - The last purple holder and the next player below them
         """
         if not ranks:
+            empty_tiers = {
+                tk: {
+                    "has_drop": False,
+                    "min_damage": None,
+                    "needed_damage": 1,
+                    "cutoff_rank": None,
+                    "item_code": None,
+                    "item_name": None,
+                    "icon_url": resolve_drop_icon_url(tk),
+                    "holder": None,
+                    "total_items": 0,
+                }
+                for tk in ("t4", "t5", "t6")
+            }
             return {
                 "has_purple": False,
                 "min_damage_for_purple": None,
@@ -348,10 +363,12 @@ class WarEraBattleAnalyzer:
                 "total_purple_plus_items": 0,
                 "ranks_count": 0,
                 "purple_items_summary": [],
+                "tier_cutoffs": empty_tiers,
                 "full_ranks": []
             }
 
         purple_holders = []
+        tier_holders = {"t4": [], "t5": [], "t6": []}
         full_ranks = []
         for r in ranks:
             loot = r.get('lootItem')
@@ -370,6 +387,45 @@ class WarEraBattleAnalyzer:
 
             if tinfo['is_purple_plus']:
                 purple_holders.append(rank_entry)
+                t_num = int(tinfo.get('tier', 0) or 0)
+                if t_num >= 4:
+                    tier_holders["t4"].append(rank_entry)
+                if t_num >= 5:
+                    tier_holders["t5"].append(rank_entry)
+                if t_num >= 6:
+                    tier_holders["t6"].append(rank_entry)
+
+        tier_cutoffs: Dict[str, Dict[str, Any]] = {}
+        for tk, holders in tier_holders.items():
+            if not holders:
+                tier_cutoffs[tk] = {
+                    "has_drop": False,
+                    "min_damage": None,
+                    "needed_damage": 1,
+                    "cutoff_rank": None,
+                    "item_code": None,
+                    "item_name": None,
+                    "icon_url": resolve_drop_icon_url(tk),
+                    "holder": None,
+                    "total_items": 0,
+                }
+            else:
+                lh = holders[-1]
+                lr = lh.get("rank")
+                md = int(lh.get("damage") or 0)
+                ic = lh.get("item_code")
+                inm = (lh.get("item_info") or {}).get("name") or ic
+                tier_cutoffs[tk] = {
+                    "has_drop": True,
+                    "min_damage": md,
+                    "needed_damage": md + 1,
+                    "cutoff_rank": lr,
+                    "item_code": ic,
+                    "item_name": inm,
+                    "icon_url": resolve_drop_icon_url(tk, ic),
+                    "holder": lh,
+                    "total_items": max(len(holders), lr) if lr else len(holders),
+                }
 
         if not purple_holders:
             return {
@@ -384,6 +440,7 @@ class WarEraBattleAnalyzer:
                 "total_purple_plus_items": 0,
                 "ranks_count": len(ranks),
                 "purple_items_summary": [],
+                "tier_cutoffs": tier_cutoffs,
                 "full_ranks": full_ranks
             }
 
@@ -419,6 +476,7 @@ class WarEraBattleAnalyzer:
             "total_purple_plus_items": max(len(purple_holders), last_rank) if last_rank else len(purple_holders),
             "ranks_count": len(ranks),
             "purple_items_summary": [h["item_code"] for h in purple_holders],
+            "tier_cutoffs": tier_cutoffs,
             "full_ranks": full_ranks
         }
 
@@ -608,16 +666,49 @@ class WarEraBattleAnalyzer:
                     best_scope = 'battle'
 
                 user_tasks = []
+                seen_holder_ids = set()
                 if round_intel.get('last_purple_player'):
-                    uid = round_intel['last_purple_player']['user_id']
-                    user_tasks.append((round_intel['last_purple_player'], self.get_username(uid)))
+                    h_dict = round_intel['last_purple_player']
+                    seen_holder_ids.add(id(h_dict))
+                    user_tasks.append((h_dict, self.get_username(h_dict['user_id'])))
                 if battle_intel.get('last_purple_player'):
-                    uid = battle_intel['last_purple_player']['user_id']
-                    user_tasks.append((battle_intel['last_purple_player'], self.get_username(uid)))
+                    h_dict = battle_intel['last_purple_player']
+                    seen_holder_ids.add(id(h_dict))
+                    user_tasks.append((h_dict, self.get_username(h_dict['user_id'])))
+                for intel_obj in (round_intel, battle_intel):
+                    for tk in ("t4", "t5", "t6"):
+                        h_dict = (intel_obj.get("tier_cutoffs") or {}).get(tk, {}).get("holder")
+                        if isinstance(h_dict, dict) and h_dict.get("user_id") and id(h_dict) not in seen_holder_ids:
+                            seen_holder_ids.add(id(h_dict))
+                            user_tasks.append((h_dict, self.get_username(h_dict['user_id'])))
                 if user_tasks:
                     unames = await asyncio.gather(*[ut[1] for ut in user_tasks], return_exceptions=True)
                     for (target_dict, _), uname in zip(user_tasks, unames):
                         target_dict['username'] = uname if isinstance(uname, str) else 'Unknown'
+
+                # Build structured per-tier dropTargets (zero extra API calls; merged side from getRanking)
+                drop_targets: Dict[str, Dict[str, Any]] = {}
+                r_tc = round_intel.get("tier_cutoffs") or {}
+                b_tc = battle_intel.get("tier_cutoffs") or {}
+                eta_mins = round_eta.get("minutesLeft", 999)
+                for tk in ("t4", "t5", "t6"):
+                    chosen = r_tc.get(tk) if (r_tc.get(tk) or {}).get("has_drop") else b_tc.get(tk)
+                    if isinstance(chosen, dict) and chosen.get("has_drop"):
+                        scope_val = "round" if chosen is r_tc.get(tk) else "battle"
+                        drop_targets[tk] = {
+                            "tier": tk,
+                            "scope": scope_val,
+                            "side": "merged",
+                            "has_drop": True,
+                            "min_damage": int(chosen.get("min_damage") or 0),
+                            "needed_damage": int(chosen.get("needed_damage") or 1),
+                            "cutoff_rank": chosen.get("cutoff_rank"),
+                            "item_code": chosen.get("item_code"),
+                            "item_name": chosen.get("item_name"),
+                            "icon_url": chosen.get("icon_url") or resolve_drop_icon_url(tk, chosen.get("item_code")),
+                            "holder": chosen.get("holder"),
+                            "eta_minutes": eta_mins,
+                        }
 
                 if b_type == 'tournament':
                     reg_name = '🏆 Турнірна Арена'
@@ -683,6 +774,7 @@ class WarEraBattleAnalyzer:
                     },
                     'roundCutoff': round_intel,
                     'battleCutoff': battle_intel,
+                    'dropTargets': drop_targets,
                     'bestPurpleMinDamage': best_min_dmg,
                     'bestPurpleScope': best_scope,
                     'userPosition': {

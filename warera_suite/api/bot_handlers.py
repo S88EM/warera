@@ -17,6 +17,8 @@ from bot_keyboards import (
     build_donations_menu_keyboard,
     build_sniper_menu_keyboard,
     build_sniper_minutes_keyboard,
+    build_tier_threshold_keyboard,
+    build_tier_minutes_keyboard,
     build_bounties_menu_keyboard,
     build_auctions_menu_keyboard,
     build_contract_officers_keyboard,
@@ -77,9 +79,102 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "menu_sniper":
-        await bot.answer_callback(cb_id, "🎯 Розділ: Снайпер фіолу")
+        await bot.answer_callback(cb_id, "🎯 Снайпер дропу")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data.startswith("drop_ignore_"):
+        parts = data.split("_", 3)
+        if len(parts) == 4:
+            _, _, tier_k, b_id = parts
+            bot.subscribers_db.ignore_drop_battle(chat_id, tier_k, b_id)
+            await bot.answer_callback(cb_id, f"🔕 Ігноруватиму {tier_k.upper()} у цій битві")
+        else:
+            await bot.answer_callback(cb_id, "❌ Некоректна команда")
+        return
+
+    elif data.startswith("tier_toggle_"):
+        tier_k = data.replace("tier_toggle_", "").strip().lower()
+        new_val = bot.subscribers_db.toggle_user_tier_alerts(chat_id, tier_k)
+        st = "УВІМК." if new_val else "ВИМК."
+        await bot.answer_callback(cb_id, f"{tier_k.upper()} дроп: {st}")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data.startswith("tier_menu_th_"):
+        tier_k = data.replace("tier_menu_th_", "").strip().lower()
+        cur_th = bot.subscribers_db.get_user_tier_threshold(chat_id, tier_k)
+        lbl = "T6 Міфік" if tier_k == "t6" else "T5 Лега"
+        ico = "🔴" if tier_k == "t6" else "🟡"
+        txt = (
+            f"{ico} <b>Ліміт шкоди • {lbl}</b>\n"
+            f"<blockquote>Поточний ліміт: ≤ <code>{format_int(cur_th)}</code> шкоди\n"
+            "Оберіть пресет або введіть своє значення.</blockquote>"
+        )
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, txt, build_tier_threshold_keyboard(tier_k))
+        return
+
+    elif data.startswith("tier_set_th_custom_"):
+        tier_k = data.replace("tier_set_th_custom_", "").strip().lower()
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = f"awaiting_tier_threshold:{tier_k}"
+        await bot.answer_callback(cb_id, "Введіть ліміт шкоди")
+        await bot.send_message(chat_id, f"✏️ Введіть ліміт шкоди для <b>{tier_k.upper()}</b> (наприклад: <code>350k</code> або <code>1.2m</code>):")
+        return
+
+    elif data.startswith("tier_set_th_"):
+        parts = data.split("_")
+        if len(parts) == 5:
+            tier_k = parts[3].lower()
+            try:
+                val = max(1, int(parts[4]))
+                bot.subscribers_db.set_user_tier_threshold(chat_id, tier_k, val)
+                await bot.answer_callback(cb_id, f"{tier_k.upper()} ліміт: ≤ {format_int(val)}")
+                if msg_id:
+                    await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+            except ValueError:
+                await bot.answer_callback(cb_id, "❌ Некоректне значення")
+        return
+
+    elif data.startswith("tier_menu_mins_"):
+        tier_k = data.replace("tier_menu_mins_", "").strip().lower()
+        cur_m = bot.subscribers_db.get_user_tier_minutes(chat_id, tier_k)
+        lbl = "T6 Міфік" if tier_k == "t6" else "T5 Лега"
+        ico = "🔴" if tier_k == "t6" else "🟡"
+        txt = (
+            f"{ico} <b>Вікно часу • {lbl}</b>\n"
+            f"<blockquote>Поточне вікно: ≤ <code>{cur_m} хв</code> до кінця раунду\n"
+            "Оберіть пресет або введіть своє значення.</blockquote>"
+        )
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, txt, build_tier_minutes_keyboard(tier_k))
+        return
+
+    elif data.startswith("tier_set_mins_custom_"):
+        tier_k = data.replace("tier_set_mins_custom_", "").strip().lower()
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = f"awaiting_tier_minutes:{tier_k}"
+        await bot.answer_callback(cb_id, "Введіть кількість хвилин")
+        await bot.send_message(chat_id, f"⏱ Введіть ціле позитивне число хвилин для <b>{tier_k.upper()}</b> (наприклад: <code>20</code>):")
+        return
+
+    elif data.startswith("tier_set_mins_"):
+        parts = data.split("_")
+        if len(parts) == 5:
+            tier_k = parts[3].lower()
+            try:
+                val = max(1, int(parts[4]))
+                bot.subscribers_db.set_user_tier_minutes(chat_id, tier_k, val)
+                await bot.answer_callback(cb_id, f"{tier_k.upper()} вікно: ≤ {val} хв")
+                if msg_id:
+                    await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+            except ValueError:
+                await bot.answer_callback(cb_id, "❌ Некоректне значення")
         return
 
     elif data == "menu_bounties":
@@ -827,6 +922,48 @@ async def handle_text_message(bot: Any, msg: dict):
         else:
             bot.subscribers_db.set_fighter_username(chat_id, raw)
             await bot.send_message(chat_id, f"✅ Прив'язано бійця: <b>{escape_html(raw)}</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif hasattr(bot, "_pending_input") and str(bot._pending_input.get(chat_id) or "").startswith("awaiting_tier_threshold:") and not text.startswith("/"):
+        pending_val = str(bot._pending_input.pop(chat_id))
+        tier_k = pending_val.split(":", 1)[1].lower()
+        raw = text.strip().lower().replace(" ", "").replace(",", ".")
+        try:
+            mult = 1
+            if raw.endswith(("k", "к")):
+                mult = 1000
+                raw = raw[:-1]
+            elif raw.endswith(("m", "м")):
+                mult = 1000000
+                raw = raw[:-1]
+            val = int(float(raw) * mult)
+            if val < 1:
+                raise ValueError("Must be >= 1")
+            bot.subscribers_db.set_user_tier_threshold(chat_id, tier_k, val)
+            await bot.send_message(
+                chat_id,
+                f"✅ Ліміт шкоди для <b>{tier_k.upper()}</b> встановлено: <b>≤ {format_int(val)} шкоди</b>",
+                build_sniper_menu_keyboard(bot.subscribers_db, chat_id),
+            )
+        except ValueError:
+            await bot.send_message(chat_id, "❌ Введіть коректне позитивне число (наприклад: <code>350k</code> або <code>1.2m</code>).")
+        return
+
+    elif hasattr(bot, "_pending_input") and str(bot._pending_input.get(chat_id) or "").startswith("awaiting_tier_minutes:") and not text.startswith("/"):
+        pending_val = str(bot._pending_input.pop(chat_id))
+        tier_k = pending_val.split(":", 1)[1].lower()
+        try:
+            mins = int(text.strip())
+            if mins < 1:
+                raise ValueError("Must be >= 1")
+            bot.subscribers_db.set_user_tier_minutes(chat_id, tier_k, mins)
+            await bot.send_message(
+                chat_id,
+                f"✅ Вікно часу для <b>{tier_k.upper()}</b> встановлено: <b>≤ {mins} хв</b>",
+                build_sniper_menu_keyboard(bot.subscribers_db, chat_id),
+            )
+        except ValueError:
+            await bot.send_message(chat_id, "❌ Введіть коректне позитивне ціле число хвилин (наприклад: <code>20</code>).")
         return
 
     elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_threshold" and not text.startswith("/"):

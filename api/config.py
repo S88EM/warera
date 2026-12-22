@@ -11,7 +11,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).parent
 
 # Application Versioning
-APP_VERSION = "b.0001.170"
+APP_VERSION = "b.0001.171"
 
 # Load API key from API_key.txt if present
 def get_api_key() -> str:
@@ -115,9 +115,10 @@ TELEGRAM_SNIPER_BOT_TOKEN: Optional[str] = os.getenv("TELEGRAM_SNIPER_BOT_TOKEN"
 TELEGRAM_CHAT_ID: Optional[str] = os.getenv("TELEGRAM_CHAT_ID")
 TELEGRAM_CHAT_IDS: List[str] = get_telegram_chat_ids()
 
-# Battle Purple Sniper thresholds
+# Battle Purple / Legendary / Mythic Sniper thresholds
 SNIPER_MAX_DAMAGE: int = int(os.getenv("SNIPER_MAX_DAMAGE", "75000"))
 SNIPER_WINDOW_MINUTES: int = int(os.getenv("SNIPER_WINDOW_MINUTES", "20"))
+DROP_ICON_BASE_URL: str = os.getenv("DROP_ICON_BASE_URL", "").strip()
 
 SNIPER_BOT_PASSWORD: str = os.getenv("SNIPER_BOT_PASSWORD", "")
 
