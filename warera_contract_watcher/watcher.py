@@ -11,9 +11,10 @@ import logging
 import os
 import time
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as dt_time, timedelta, timezone, tzinfo
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -22,6 +23,88 @@ logging.basicConfig(
     format="%(asctime)s [ContractWatcher] %(levelname)s: %(message)s",
 )
 logger = logging.getLogger("ContractWatcher")
+
+MAX_DONATION_PAGES = 20
+PAGINATION_DELAY_SEC = 0.35
+
+
+class _EuropeKyivFallback(tzinfo):
+    """Deterministic Europe/Kyiv (EET/EEST) tzinfo fallback when system tzdata is absent."""
+
+    @staticmethod
+    def _last_sunday(year: int, month: int) -> date:
+        if month == 12:
+            d = date(year, 12, 31)
+        else:
+            d = date(year, month + 1, 1) - timedelta(days=1)
+        return d - timedelta(days=(d.weekday() + 1) % 7)
+
+    def _is_dst(self, dt: datetime) -> bool:
+        utc_naive = dt.replace(tzinfo=None) - timedelta(hours=2)
+        dst_start = datetime.combine(self._last_sunday(utc_naive.year, 3), dt_time(1, 0))
+        dst_end = datetime.combine(self._last_sunday(utc_naive.year, 10), dt_time(1, 0))
+        return dst_start <= utc_naive < dst_end
+
+    def utcoffset(self, dt: Optional[datetime]) -> timedelta:
+        return timedelta(hours=3) if (dt is not None and self._is_dst(dt)) else timedelta(hours=2)
+
+    def dst(self, dt: Optional[datetime]) -> timedelta:
+        return timedelta(hours=1) if (dt is not None and self._is_dst(dt)) else timedelta(0)
+
+    def tzname(self, dt: Optional[datetime]) -> str:
+        return "EEST" if (dt is not None and self._is_dst(dt)) else "EET"
+
+
+def _get_kyiv_tz() -> tzinfo:
+    try:
+        return ZoneInfo("Europe/Kyiv")
+    except ZoneInfoNotFoundError:
+        return _EuropeKyivFallback()
+
+
+def get_kyiv_today_start_utc(now_utc: Optional[datetime] = None) -> Tuple[str, datetime]:
+    """Returns `(kyiv_date_iso, today_00_00_kyiv_as_utc)`."""
+    ref_utc = now_utc or datetime.now(timezone.utc)
+    if ref_utc.tzinfo is None:
+        ref_utc = ref_utc.replace(tzinfo=timezone.utc)
+    kyiv_tz = _get_kyiv_tz()
+    local_now = ref_utc.astimezone(kyiv_tz)
+    local_start = datetime.combine(local_now.date(), dt_time.min, tzinfo=kyiv_tz)
+    return local_now.date().isoformat(), local_start.astimezone(timezone.utc)
+
+
+def _extract_tx_id(item: Dict[str, Any]) -> str:
+    return str(item.get("_id") or item.get("transactionId") or item.get("id") or "").strip()
+
+
+def _extract_tx_ts(item: Dict[str, Any]) -> Optional[datetime]:
+    ts_raw = item.get("createdAt") or item.get("donatedAt") or item.get("timestamp") or item.get("date")
+    if isinstance(ts_raw, str) and ts_raw.strip():
+        try:
+            ts_dt = datetime.fromisoformat(ts_raw.strip().replace("Z", "+00:00"))
+            if ts_dt.tzinfo is None:
+                ts_dt = ts_dt.replace(tzinfo=timezone.utc)
+            return ts_dt.astimezone(timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def _load_shared_donations(output_path: Path, country_id: str) -> Tuple[List[Dict[str, Any]], Optional[str], bool]:
+    if not output_path.exists():
+        return [], None, False
+    try:
+        data = json.loads(output_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return [], None, False
+        if data.get("countryId") and str(data.get("countryId")) != str(country_id):
+            return [], None, False
+        raw_items = data.get("items")
+        items = [it for it in raw_items if isinstance(it, dict)] if isinstance(raw_items, list) else []
+        return items, data.get("backfill_date"), bool(data.get("backfill_complete", False))
+    except Exception as e:
+        logger.warning(f"Failed to read existing donations file {output_path}: {e}")
+        return [], None, False
 
 
 def _build_headers() -> Dict[str, str]:
@@ -125,14 +208,24 @@ def poll_once(client: httpx.Client, api_url: str, mu_id: str, output_path: Path)
         logger.debug("No active contracts.")
 
 
-def write_shared_donations(output_path: Path, country_id: str, items: List[Dict[str, Any]]) -> None:
-    """Atomically writes recent country donation transactions to the shared JSON file."""
+def write_shared_donations(
+    output_path: Path,
+    country_id: str,
+    items: List[Dict[str, Any]],
+    backfill_date: Optional[str] = None,
+    backfill_complete: Optional[bool] = None,
+) -> None:
+    """Atomically writes country donation transactions to the shared JSON file."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: Dict[str, Any] = {
         "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "countryId": country_id,
         "items": items,
     }
+    if backfill_date is not None:
+        payload["backfill_date"] = backfill_date
+    if backfill_complete is not None:
+        payload["backfill_complete"] = bool(backfill_complete)
     tmp_path = output_path.with_suffix(".tmp")
     tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp_path, output_path)
@@ -143,75 +236,187 @@ def poll_donations_once(
     tx_api_url: str,
     country_id: str,
     output_path: Path,
-    max_pages: int = 5,
+    max_pages: int = MAX_DONATION_PAGES,
     lookback_hours: int = 48,
+    now_utc: Optional[datetime] = None,
+    page_delay_sec: float = PAGINATION_DELAY_SEC,
+    force_backfill: bool = False,
 ) -> int:
-    """Fetches recent country transactions using the watcher's session cookies and writes to /share."""
+    """Fetches country transactions with cursor pagination back to 00:00 Europe/Kyiv and merges safely."""
     if not country_id:
         return 0
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
-    collected: List[Dict[str, Any]] = []
-    cursor: Optional[str] = None
-    tx_filter_variants = [{"transactionType": "donation"}, {}]
 
-    any_got_200 = False
+    today_str, today_start_utc = get_kyiv_today_start_utc(now_utc)
+    retention_cutoff = min(
+        today_start_utc - timedelta(hours=24),
+        (now_utc or datetime.now(timezone.utc)) - timedelta(hours=lookback_hours),
+    )
+
+    existing_items, prev_backfill_date, prev_backfill_complete = _load_shared_donations(output_path, country_id)
+    existing_by_id: Dict[str, Dict[str, Any]] = {}
+    existing_no_id: List[Dict[str, Any]] = []
+    for it in existing_items:
+        tx_id = _extract_tx_id(it)
+        if tx_id:
+            existing_by_id[tx_id] = it
+        else:
+            existing_no_id.append(it)
+
+    needs_backfill = (
+        force_backfill
+        or prev_backfill_date != today_str
+        or not prev_backfill_complete
+    )
+
+    tx_filter_variants = [{"transactionType": "donation"}, {}]
+    fetched_by_id: Dict[str, Dict[str, Any]] = {}
+    fetched_no_id: List[Dict[str, Any]] = []
+    reached_boundary = False
+    got_any_200 = False
+    had_mid_error = False
+
     for extra_filter in tx_filter_variants:
-        collected = []
-        cursor = None
-        got_200 = False
-        for _ in range(max_pages):
+        variant_items: Dict[str, Dict[str, Any]] = {}
+        variant_no_id: List[Dict[str, Any]] = []
+        variant_reached_boundary = False
+        variant_got_200 = False
+        variant_failed = False
+        cursor: Optional[str] = None
+        seen_cursors = set()
+
+        for page_idx in range(max(1, int(max_pages))):
+            if page_idx > 0 and page_delay_sec > 0:
+                time.sleep(page_delay_sec)
             payload: Dict[str, Any] = {"limit": 100, "countryId": country_id, **extra_filter}
             if cursor:
                 payload["cursor"] = cursor
             url = f"{tx_api_url}?input={urllib.parse.quote(json.dumps(payload, separators=(',', ':')))}"
-            resp = client.get(url, headers=_build_headers())
-            if resp.status_code == 401:
-                logger.warning("401 Unauthorized on transaction.getPaginatedTransactions — перевірте warera_cookie.")
-                return 0
-            if resp.status_code != 200:
-                logger.warning(f"HTTP {resp.status_code} from {tx_api_url}: {resp.text[:200]}")
+            try:
+                resp = client.get(url, headers=_build_headers())
+            except Exception as e:
+                logger.warning(
+                    f"Network error on page {page_idx + 1} from {tx_api_url}: {e} — preserving existing {output_path}."
+                )
+                variant_failed = True
+                had_mid_error = True
                 break
-            got_200 = True
-            any_got_200 = True
-            raw_json = resp.json()
+
+            if resp.status_code in (401, 403, 429):
+                logger.warning(
+                    f"HTTP {resp.status_code} on page {page_idx + 1} from {tx_api_url} — preserving existing {output_path}."
+                )
+                variant_failed = True
+                had_mid_error = True
+                break
+            if resp.status_code != 200:
+                logger.warning(
+                    f"HTTP {resp.status_code} on page {page_idx + 1} from {tx_api_url}: {resp.text[:200]}"
+                )
+                variant_failed = True
+                had_mid_error = True
+                break
+
+            variant_got_200 = True
+            got_any_200 = True
+            try:
+                raw_json = resp.json()
+            except ValueError as e:
+                logger.warning(f"Invalid JSON on page {page_idx + 1} from {tx_api_url}: {e}")
+                variant_failed = True
+                had_mid_error = True
+                break
+
             data = raw_json.get("result", {}).get("data", {}) if isinstance(raw_json, dict) else {}
             if isinstance(data, dict) and "json" in data:
                 data = data.get("json") or {}
             items = data.get("items", []) if isinstance(data, dict) else []
             if not items:
+                variant_reached_boundary = True
                 break
 
-            stop_old = False
+            stop_page = False
+            added_this_page = 0
             for it in items:
                 if not isinstance(it, dict):
                     continue
-                ts_raw = it.get("createdAt") or it.get("timestamp")
-                if isinstance(ts_raw, str) and ts_raw.strip():
-                    try:
-                        ts_dt = datetime.fromisoformat(ts_raw.strip().replace("Z", "+00:00"))
-                        if ts_dt.tzinfo is None:
-                            ts_dt = ts_dt.replace(tzinfo=timezone.utc)
-                        if ts_dt < cutoff:
-                            stop_old = True
-                            continue
-                    except ValueError:
-                        pass
-                collected.append(it)
+                tx_id = _extract_tx_id(it)
+                ts_dt = _extract_tx_ts(it)
+                if ts_dt is not None and ts_dt < today_start_utc:
+                    variant_reached_boundary = True
+                    stop_page = True
+                    if ts_dt >= retention_cutoff:
+                        if tx_id and tx_id not in variant_items:
+                            variant_items[tx_id] = it
+                    continue
+                if not needs_backfill and tx_id and tx_id in existing_by_id:
+                    variant_reached_boundary = True
+                    stop_page = True
+                    break
+                if tx_id:
+                    if tx_id not in variant_items:
+                        variant_items[tx_id] = it
+                        added_this_page += 1
+                else:
+                    variant_no_id.append(it)
+                    added_this_page += 1
 
-            cursor = data.get("nextCursor") if isinstance(data, dict) else None
-            if stop_old or not cursor:
+            next_cursor = data.get("nextCursor") if isinstance(data, dict) else None
+            if stop_page:
                 break
+            if not next_cursor or next_cursor in seen_cursors:
+                variant_reached_boundary = True
+                break
+            if added_this_page == 0:
+                variant_reached_boundary = True
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
 
-        if got_200 and collected:
+        if variant_failed:
+            # Never overwrite existing donations file with partial/truncated results
+            logger.warning(f"Skipping write to {output_path}: pagination aborted due to upstream error.")
+            return 0
+
+        if variant_got_200 and (variant_items or variant_no_id):
+            fetched_by_id = variant_items
+            fetched_no_id = variant_no_id
+            reached_boundary = variant_reached_boundary
             break
 
-    if not any_got_200:
-        logger.warning(f"Skipping write to {output_path}: no successful HTTP 200 response from {tx_api_url}.")
+        if variant_got_200 and variant_reached_boundary:
+            reached_boundary = True
+
+    if not got_any_200 or had_mid_error:
+        logger.warning(f"Skipping write to {output_path}: no complete HTTP 200 sync from {tx_api_url}.")
         return 0
 
-    write_shared_donations(output_path, country_id, collected)
-    if collected and isinstance(collected[0], dict):
-        s = collected[0]
+    # Merge fetched items with existing items (deduplicated by transaction ID)
+    merged_by_id: Dict[str, Dict[str, Any]] = {}
+    for tx_id, it in existing_by_id.items():
+        ts_dt = _extract_tx_ts(it)
+        if ts_dt is None or ts_dt >= retention_cutoff:
+            merged_by_id[tx_id] = it
+    for tx_id, it in fetched_by_id.items():
+        merged_by_id[tx_id] = it
+
+    merged_items = list(merged_by_id.values()) + existing_no_id + fetched_no_id
+    merged_items.sort(
+        key=lambda x: _extract_tx_ts(x) or datetime.min.replace(tzinfo=timezone.utc),
+        reverse=True,
+    )
+
+    final_backfill_complete = bool(
+        reached_boundary or (prev_backfill_date == today_str and prev_backfill_complete)
+    )
+    write_shared_donations(
+        output_path,
+        country_id,
+        merged_items,
+        backfill_date=today_str,
+        backfill_complete=final_backfill_complete,
+    )
+    if merged_items and isinstance(merged_items[0], dict):
+        s = merged_items[0]
         sample = {
             k: s.get(k)
             for k in (
@@ -222,8 +427,11 @@ def poll_donations_once(
             if k in s
         }
         logger.info(f"Sample donation tx keys={sorted(s.keys())} sample={sample}")
-    logger.info(f"Synced {len(collected)} recent country transactions to {output_path}")
-    return len(collected)
+    logger.info(
+        f"Synced {len(fetched_by_id)} fetched / {len(merged_items)} total country transactions "
+        f"(backfill_date={today_str}, complete={final_backfill_complete}) to {output_path}"
+    )
+    return len(merged_items)
 
 
 def main() -> None:

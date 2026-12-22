@@ -1,6 +1,6 @@
 name: "WarEra Contract Watcher"
 slug: "warera_contract_watcher"
-version: "1.0.3"
+version: "1.0.4"
 description: "Окремий легкий спостерігач активних найманських контрактів клану WarEra (пише стан у /share для WarEra Suite)"
 url: "https://warera.io"
 arch:
