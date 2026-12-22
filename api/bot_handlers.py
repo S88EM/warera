@@ -50,6 +50,20 @@ from bot_formatter import (
 
 logger = logging.getLogger("WarEraBotHandlers")
 
+_DONATION_SYNC_WARN = "⚠️ Не вдалося оновити базу — показано останні збережені дані."
+
+
+async def _sync_and_build_donation_report(svc: Any, kind: str) -> str:
+    """Strictly awaits donation sync before reading DonationDB and formatting the report."""
+    sync_ok = True
+    try:
+        await svc.sync_transactions()
+    except Exception as e:
+        logger.warning("Pre-render donation sync failed (%s): %s", kind, e)
+        sync_ok = False
+    body = svc.build_weekly_report() if kind == "week" else svc.build_daily_report()
+    return body if sync_ok else f"{_DONATION_SYNC_WARN}\n\n{body}"
+
 
 async def handle_callback_query(bot: Any, cb: dict):
     cb_id = cb["id"]
@@ -616,11 +630,11 @@ async def handle_callback_query(bot: Any, cb: dict):
                 note = f"✅ Синхронізовано (нових: {added})."
             txt = f"{note}\n\n{svc.build_daily_report()}"
         elif data == "donations_today":
-            await bot.answer_callback(cb_id, "📅 Донати за сьогодні")
-            txt = svc.build_daily_report()
+            await bot.answer_callback(cb_id, "🔄 Синхронізація...")
+            txt = await _sync_and_build_donation_report(svc, "today")
         else:
-            await bot.answer_callback(cb_id, "📊 Донати за тиждень")
-            txt = svc.build_weekly_report()
+            await bot.answer_callback(cb_id, "🔄 Синхронізація...")
+            txt = await _sync_and_build_donation_report(svc, "week")
 
         kb_rows = []
         if is_priv:
@@ -1256,7 +1270,8 @@ async def handle_text_message(bot: Any, msg: dict):
         if not svc.country_id:
             await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
             return
-        await bot.send_message(chat_id, svc.build_daily_report(), parse_mode="HTML")
+        txt = await _sync_and_build_donation_report(svc, "today")
+        await bot.send_message(chat_id, txt, parse_mode="HTML")
 
     elif first_word in ("/donations_week",) or clean_cmd == "donations_week":
         from donation_service import get_donation_monitor_service
@@ -1264,7 +1279,8 @@ async def handle_text_message(bot: Any, msg: dict):
         if not svc.country_id:
             await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
             return
-        await bot.send_message(chat_id, svc.build_weekly_report(), parse_mode="HTML")
+        txt = await _sync_and_build_donation_report(svc, "week")
+        await bot.send_message(chat_id, txt, parse_mode="HTML")
 
     elif first_word in ("/donations_sync",) or clean_cmd == "donations_sync":
         if not (bot._is_admin(from_user.get("id"), chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):

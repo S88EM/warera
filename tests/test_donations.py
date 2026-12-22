@@ -457,3 +457,126 @@ async def test_luc1fer_25g_not_suppressed_by_old_synthetic_delta_and_backfill_id
     by_user = {r["username"]: r["total"] for r in rows}
     assert by_user["Luc1fer"] == Decimal("25")
     assert by_user["Other"] == Decimal("250")
+
+
+@pytest.mark.anyio
+async def test_mandatory_sync_before_render_order_non_officer_concurrency_and_fallback(tmp_path, monkeypatch):
+    """Covers strict sync->query->render order, first-click freshness, non-officer access,
+    asyncio.Lock concurrency serialization, clean header, and error fallback."""
+    import asyncio
+    import sys
+    from pathlib import Path
+    import bot_handlers
+    from subscribers_db import SubscribersDB
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import write_shared_donations
+
+    # 1. Execution order + non-officer access + clean header
+    events = []
+    subs = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
+    subs.register_user("u_reg", "Regular")
+    subs._subscribers["u_reg"]["authorized"] = True
+    subs.save()
+
+    bot = MagicMock()
+    bot.subscribers_db = subs
+    bot._is_admin = MagicMock(return_value=False)
+    bot.answer_callback = AsyncMock()
+    bot.edit_message = AsyncMock()
+    bot.send_message = AsyncMock()
+
+    svc_mock = MagicMock()
+    svc_mock.country_id = "c_ua"
+
+    async def fake_sync(**kwargs):
+        events.append("sync")
+        return 1
+
+    def fake_daily():
+        events.append("daily")
+        return "🏛 <b>ДОНАТИ В КРАЇНУ • 22.12.26</b>\n<blockquote>1. Luc1fer — <code>25g</code></blockquote>"
+
+    def fake_weekly():
+        events.append("weekly")
+        return "🏛 <b>ТИЖНЕВИЙ ЗВІТ • 21.12.26 – 27.12.26</b>\n<blockquote>1. Luc1fer — <code>25g</code></blockquote>"
+
+    svc_mock.sync_transactions = AsyncMock(side_effect=fake_sync)
+    svc_mock.build_daily_report = MagicMock(side_effect=fake_daily)
+    svc_mock.build_weekly_report = MagicMock(side_effect=fake_weekly)
+
+    with patch("donation_service.get_donation_monitor_service", return_value=svc_mock):
+        await bot_handlers.handle_callback_query(bot, {
+            "id": "cb1", "data": "donations_today",
+            "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+        })
+        await bot_handlers.handle_callback_query(bot, {
+            "id": "cb2", "data": "donations_week",
+            "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+        })
+        await bot_handlers.handle_text_message(bot, {
+            "text": "/donations_today", "from": {"id": 1}, "chat": {"id": "u_reg"},
+        })
+
+    assert events == ["sync", "daily", "sync", "weekly", "sync", "daily"]
+    bot.answer_callback.assert_any_await("cb1", "🔄 Синхронізація...")
+    rendered_today = bot.edit_message.await_args_list[0].args[2]
+    assert "Синхронізовано" not in rendered_today
+
+    # 2. Failure fallback shows warning banner + cached report
+    svc_mock.sync_transactions = AsyncMock(side_effect=RuntimeError("boom"))
+    bot.edit_message.reset_mock()
+    with patch("donation_service.get_donation_monitor_service", return_value=svc_mock):
+        await bot_handlers.handle_callback_query(bot, {
+            "id": "cb3", "data": "donations_today",
+            "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+        })
+    fallback_txt = bot.edit_message.await_args.args[2]
+    assert "⚠️ Не вдалося оновити базу — показано останні збережені дані." in fallback_txt
+    assert "Luc1fer" in fallback_txt
+
+    # 3. Real service: concurrency lock + first-click freshness + idempotency
+    db = DonationDB(db_path=tmp_path / "donations_conc.db")
+    shared_file = tmp_path / "warera_country_donations.json"
+    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    write_shared_donations(shared_file, "c_ua", [
+        {"_id": "tx_fresh_1", "money": 40, "buyerId": "u1", "sellerCountryId": "c_ua", "transactionType": "donation", "createdAt": now_iso},
+    ])
+    monkeypatch.setenv("WARERA_COUNTRY_DONATIONS_FILE", str(shared_file))
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": ["u1"]})
+    client.get_user_name = AsyncMock(return_value="Luc1fer")
+    client.call_trpc = AsyncMock(side_effect=AssertionError("Must not call remote API when shared JSON is fresh"))
+
+    svc = DonationMonitorService(db=db, client=client)
+    orig_sync_file = svc._sync_from_shared_donations_file
+    sync_started = asyncio.Event()
+    allow_finish = asyncio.Event()
+
+    async def slow_first_sync():
+        sync_started.set()
+        await allow_finish.wait()
+        return orig_sync_file({"u1"}, {"u1": "Luc1fer"})
+
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_1"):
+        # Acquire lock to simulate an in-flight sync, then launch a report click concurrently
+        lock = svc._get_sync_lock()
+        await lock.acquire()
+        report_task = asyncio.create_task(bot_handlers._sync_and_build_donation_report(svc, "today"))
+        await asyncio.sleep(0.05)
+        assert not report_task.done()  # MUST wait for in-flight sync!
+        orig_sync_file({"u1"}, {"u1": "Luc1fer"})
+        lock.release()
+        report_text = await report_task
+        assert "40g" in report_text
+        assert "Синхронізовано" not in report_text
+
+        # Second click must be idempotent (still 40g, not 80g)
+        report_text_2 = await bot_handlers._sync_and_build_donation_report(svc, "today")
+        assert "40g" in report_text_2
+        assert "80g" not in report_text_2

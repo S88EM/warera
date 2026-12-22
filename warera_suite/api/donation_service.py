@@ -126,6 +126,15 @@ class DonationMonitorService:
             pass
         self._last_poll_at: float = 0.0
         self._last_pre_sync_date: Optional[date] = None
+        self._sync_lock: Optional[asyncio.Lock] = None
+        self._sync_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    def _get_sync_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if self._sync_lock is None or self._sync_lock_loop is not loop:
+            self._sync_lock = asyncio.Lock()
+            self._sync_lock_loop = loop
+        return self._sync_lock
 
     @property
     def mu_id(self) -> str:
@@ -417,7 +426,14 @@ class DonationMonitorService:
         Polls `warera_contract_watcher`'s `/share/warera_country_donations.json` first,
         then `transaction.getPaginatedTransactions` (official API key),
         and falls back to `donation.getManyPaginated` delta tracking.
+
+        Serialized with an asyncio.Lock so concurrent callers wait for any in-flight
+        sync to finish before querying DonationDB.
         """
+        async with self._get_sync_lock():
+            return await self._sync_transactions_locked(max_pages=max_pages, force_roster=force_roster)
+
+    async def _sync_transactions_locked(self, max_pages: Optional[int] = None, force_roster: bool = False) -> int:
         if not self.mu_id or not self.country_id:
             logger.warning("Donation sync skipped: DONATION_MU_ID or DONATION_COUNTRY_ID is not configured.")
             return 0
