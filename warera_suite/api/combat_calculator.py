@@ -15,7 +15,14 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
 from market_cache import load_market_cheapest_cache
-from equipment_data import EQUIPMENT_METADATA, QUALITY_TIERS, get_item_image_url, get_item_icon, RARITY_CONFIG
+from equipment_data import (
+    EQUIPMENT_METADATA,
+    QUALITY_TIERS,
+    get_item_image_url,
+    get_item_icon,
+    RARITY_CONFIG,
+    detect_equipped_tier,
+)
 from combat_constants import (
     FOOD_SPECS,
     SCRAP_RECOVERY_BY_TIER,
@@ -28,6 +35,7 @@ from combat_constants import (
     estimate_expected_cases,
     extract_mastery_points,
     extract_total_skill_points,
+    simulate_combat_metrics as _ssot_simulate_combat_metrics,
 )
 
 logger = logging.getLogger("WarEraCombatCalculator")
@@ -212,54 +220,38 @@ class CombatDamageCalculator:
     ) -> tuple[float, float, float, float, float, float]:
         curr_armor_stat = float(skills.get("armor", {}).get("value", 0))
         curr_dodge_stat = float(skills.get("dodge", {}).get("value", 0))
-
-        total_raw_armor = curr_armor_stat + c_armor + p_armor
-        total_raw_dodge = curr_dodge_stat + b_dodge
-
-        armor_reduction = (total_raw_armor / (total_raw_armor + 32.0)) if total_raw_armor > 0 else 0.0
-        dodge_fraction = (total_raw_dodge / (total_raw_dodge + 40.0)) if total_raw_dodge > 0 else 0.0
-
-        hp_cost = max(0.20, 10.0 * (1.0 - armor_reduction) * (1.0 - dodge_fraction))
-        hits_per_armor_set = max(100.0, 100.0 * (1.0 + total_raw_dodge / 40.0))
-
-        eff_dodge_pct = round(dodge_fraction * 100.0, 1)
-        eff_armor_pct = round(armor_reduction * 100.0, 1)
-
         curr_prec = float(skills.get("precision", {}).get("value", 75))
-        raw_prec = curr_prec + g_prec
-        if raw_prec > 100.0:
-            prec_bonus_atk = (raw_prec - 100.0) * 4.0
-            eff_prec_ratio = 1.0
-        else:
-            prec_bonus_atk = 0.0
-            eff_prec_ratio = max(0.10, raw_prec / 100.0)
-
         curr_crit_ch = float(skills.get("criticalChance", {}).get("value", 10))
         curr_crit_dmg = float(skills.get("criticalDamages", {}).get("value", 100))
-        raw_crit_ch = curr_crit_ch + w_crit_ch
-        raw_crit_dmg = curr_crit_dmg + h_crit_dmg
-
-        if raw_crit_ch > 100.0:
-            crit_bonus_dmg = (raw_crit_ch - 100.0) * 4.0
-            eff_crit_ch_ratio = 1.0
-        else:
-            crit_bonus_dmg = 0.0
-            eff_crit_ch_ratio = max(0.0, raw_crit_ch / 100.0)
-
-        crit_mult_val = (raw_crit_dmg + crit_bonus_dmg) / 100.0
         ammo_mult = 1.0 + (ammo_bonus_pct / 100.0)
-        pill_mult = 1.60
-        sim_atk = (base_atk + w_atk + atk_overflow + prec_bonus_atk) * rank_mult * ammo_mult * pill_mult
 
-        hit_dmg = sim_atk * (1.0 + eff_crit_ch_ratio * crit_mult_val)
-        miss_dmg = sim_atk * 0.5
-        avg_dmg = (eff_prec_ratio * hit_dmg + (1.0 - eff_prec_ratio) * miss_dmg) * battle_mult
+        # Delegate to SSOT simulator (avoids double-counting atk_overflow and enforces MIN_HP_COST_PER_HIT = 0.50)
+        avg_dmg, hp_cost, hits_per_armor_set, dodge_fraction, armor_reduction, eff_prec_ratio = (
+            _ssot_simulate_combat_metrics(
+                base_atk=base_atk,
+                curr_prec=curr_prec,
+                curr_crit_ch=curr_crit_ch,
+                curr_crit_dmg=curr_crit_dmg,
+                curr_armor_stat=curr_armor_stat,
+                curr_dodge_stat=curr_dodge_stat,
+                rank_mult=rank_mult,
+                battle_mult=battle_mult,
+                ammo_mult=ammo_mult,
+                w_atk=w_atk,
+                w_crit_ch=w_crit_ch,
+                h_crit_dmg=h_crit_dmg,
+                g_prec=g_prec,
+                c_arm=c_armor,
+                p_arm=p_armor,
+                b_ddg=b_dodge,
+            )
+        )
 
         return (
             round(avg_dmg, 1),
             round(hp_cost, 2),
-            eff_dodge_pct,
-            eff_armor_pct,
+            round(dodge_fraction * 100.0, 1),
+            round(armor_reduction * 100.0, 1),
             round(hits_per_armor_set, 1),
             round(eff_prec_ratio, 3),
         )
@@ -722,32 +714,8 @@ class CombatDamageCalculator:
                         # Slot 1: Weapon
                         if has_equipped_weapon:
                             w_crit = float(skills.get("criticalChance", {}).get("weapon", 0))
-                            # Accurate detection: Sniper vs Tank vs Jet based on crit chance & attack
-                            if w_crit >= 38 or equipped_weapon_atk >= 230:
-                                w_tier = 6
-                                w_code = "jet"
-                                w_name = "Винищувач VI"
-                                w_rarity = "mythic"
-                            elif w_crit >= 25 or equipped_weapon_atk >= 165:
-                                w_tier = 5
-                                w_code = "tank"
-                                w_name = "Танк V"
-                                w_rarity = "legendary"
-                            elif w_crit >= 15 or equipped_weapon_atk >= 95:
-                                w_tier = 4
-                                w_code = "sniper"
-                                w_name = "Снайперка IV"
-                                w_rarity = "epic"
-                            elif w_crit >= 10 or equipped_weapon_atk >= 65:
-                                w_tier = 3
-                                w_code = "rifle"
-                                w_name = "Гвинтівка III"
-                                w_rarity = "rare"
-                            else:
-                                w_tier = 2
-                                w_code = "gun"
-                                w_name = "Пістолет II"
-                                w_rarity = "uncommon"
+                            # Derive weapon tier directly from EQUIPMENT_METADATA ranges (SSOT)
+                            w_tier, w_code, w_name, w_rarity = detect_equipped_tier("weapon", equipped_weapon_atk, w_crit)
     
                             # Formatted stats showing BOTH attack and critical chance
                             if w_crit > 0:

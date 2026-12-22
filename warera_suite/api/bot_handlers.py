@@ -9,9 +9,12 @@ import re
 from typing import Any, Optional, Dict, List
 import config
 from battle_analyzer import get_shared_battle_analyzer
+from telegram_base import escape_html, format_int
 
 from bot_keyboards import (
     build_main_keyboard,
+    build_alerts_hub_keyboard,
+    build_donations_menu_keyboard,
     build_sniper_menu_keyboard,
     build_sniper_minutes_keyboard,
     build_bounties_menu_keyboard,
@@ -29,6 +32,9 @@ from bot_keyboards import (
 )
 from bot_formatter import (
     build_panel_text,
+    build_alerts_hub_text,
+    build_donations_menu_text,
+    build_group_menu_text,
     build_sniper_menu_text,
     build_bounties_menu_text,
     build_auctions_menu_text,
@@ -183,12 +189,24 @@ async def handle_callback_query(bot: Any, cb: dict):
         return
 
     elif data == "menu_auctions":
-        if not bot.subscribers_db.is_admin(chat_id):
-            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору")
+        if not (bot.subscribers_db.is_admin(chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
+            await bot.answer_callback(cb_id, "⛔ Доступно лише адміністратору або офіцеру контрактів")
             return
-        await bot.answer_callback(cb_id, "📜 Розділ: Контракти")
+        await bot.answer_callback(cb_id, "🛡 Контракти й аукціони")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "menu_alerts":
+        await bot.answer_callback(cb_id, "⚙️ Мої алерти")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_alerts_hub_text(bot.subscribers_db, chat_id), build_alerts_hub_keyboard(bot.subscribers_db, chat_id))
+        return
+
+    elif data == "menu_donations":
+        await bot.answer_callback(cb_id, "🏛 Донати в країну")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, build_donations_menu_text(bot.subscribers_db, chat_id), build_donations_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "menu_contract_officers":
@@ -290,7 +308,7 @@ async def handle_callback_query(bot: Any, cb: dict):
         new_val = bot.subscribers_db.set_user_group_ping_enabled(chat_id, not gs["enabled"])
         await bot.answer_callback(cb_id, "Групові пінги увімкнено" if new_val else "Групові пінги вимкнено")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_group_menu_text(bot.subscribers_db, chat_id), build_group_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "group_toggle_format":
@@ -299,15 +317,15 @@ async def handle_callback_query(bot: Any, cb: dict):
         bot.subscribers_db.set_user_group_ping_format(chat_id, new_fmt)
         await bot.answer_callback(cb_id, f"Формат: {new_fmt}")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_group_menu_text(bot.subscribers_db, chat_id), build_group_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data.startswith("group_toggle_ev_"):
         ev = data.replace("group_toggle_ev_", "")
         new_val = bot.subscribers_db.toggle_user_group_event(chat_id, ev)
-        await bot.answer_callback(cb_id, f"{ev}: {'ВКЛ' if new_val else 'ВИКЛ'}")
+        await bot.answer_callback(cb_id, f"{ev}: {'УВІМК.' if new_val else 'ВИМК.'}")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "🔔 <b>Налаштування групових пінгів</b>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_group_menu_text(bot.subscribers_db, chat_id), build_group_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "group_set_chat":
@@ -368,19 +386,19 @@ async def handle_callback_query(bot: Any, cb: dict):
     elif data == "sniper_toggle_alerts":
         curr = bot.subscribers_db.get_user_prefs(chat_id).get("sniper_alerts", True)
         new_val = bot.subscribers_db.set_sniper_alerts(chat_id, not curr)
-        status_txt = "🟢 УВІМКНЕНО" if new_val else "🔴 ВИМКНЕНО"
+        status_txt = "🟢 УВІМК." if new_val else "⚪️ ВИМК."
         await bot.answer_callback(cb_id, f"🎯 Снайпер: {status_txt}")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_alerts_hub_text(bot.subscribers_db, chat_id), build_alerts_hub_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "sniper_toggle_contracts":
         curr = bot.subscribers_db.get_user_prefs(chat_id).get("contract_alerts", False)
         new_val = bot.subscribers_db.set_contract_alerts(chat_id, not curr)
-        status_txt = "🟢 УВІМКНЕНО" if new_val else "🔴 ВИМКНЕНО"
+        status_txt = "🟢 УВІМК." if new_val else "⚪️ ВИМК."
         await bot.answer_callback(cb_id, f"💰 Баунті: {status_txt}")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_bounties_menu_text(bot.subscribers_db, chat_id), build_bounties_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "sniper_toggle_auctions":
@@ -394,10 +412,10 @@ async def handle_callback_query(bot: Any, cb: dict):
 
     elif data == "toggle_quiet_hours":
         new_val = bot.subscribers_db.toggle_quiet_hours(chat_id)
-        status_txt = "🌙 Тихий режим (22:00–10:00) УВІМКНЕНО" if new_val else "☀️ Тихий режим ВИМКНЕНО"
+        status_txt = "🟢 Тихий режим (22–10): УВІМК." if new_val else "⚪️ Тихий режим: ВИМК."
         await bot.answer_callback(cb_id, status_txt)
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, "⚙️ <b>Головне меню керування</b>", build_main_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_alerts_hub_text(bot.subscribers_db, chat_id), build_alerts_hub_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "officer_toggle_alerts":
@@ -406,10 +424,10 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
         curr = bot.subscribers_db.is_officer_alerts_enabled(chat_id)
         new_val = bot.subscribers_db.set_officer_alerts_enabled(chat_id, not curr)
-        status_txt = "🟢 УВІМКНЕНО" if new_val else "🔴 ПРИЗУПИНЕНО"
+        status_txt = "🟢 УВІМК." if new_val else "🟡 ПРИЗУПИНЕНО"
         await bot.answer_callback(cb_id, f"📜 Пуші аукціонів: {status_txt}")
         if msg_id:
-            await bot.edit_message(chat_id, msg_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+            await bot.edit_message(chat_id, msg_id, build_auctions_menu_text(bot.subscribers_db, chat_id), build_auctions_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif data == "menu_auction_budget":
@@ -725,11 +743,11 @@ async def handle_callback_query(bot: Any, cb: dict):
     elif data == "sniper_menu_threshold":
         curr_th = bot.subscribers_db.get_user_threshold(chat_id)
         th_text = (
-            f"⚙️ <b>Налаштування вашого особистого порогу урону</b>\n\n"
-            f"Ваш поточний поріг: <b>{curr_th:,} dmg</b>\n\n"
+            f"⚙️ <b>Налаштування вашого особистого порогу шкоди</b>\n\n"
+            f"Ваш поточний поріг: <b>{format_int(curr_th)} dmg</b>\n\n"
             f"Бот відсіює битви особисто для вас і надсилає пуші лише тоді, коли для фіолетового дропу потрібно не більше цього значення.\n\n"
             f"Оберіть бажаний поріг або введіть <code>/threshold 75k</code>:"
-        ).replace(",", " ")
+        )
         if msg_id:
             await bot.edit_message(chat_id, msg_id, th_text, build_threshold_keyboard())
         return
@@ -738,14 +756,14 @@ async def handle_callback_query(bot: Any, cb: dict):
         if not hasattr(bot, "_pending_input"):
             bot._pending_input = {}
         bot._pending_input[chat_id] = "awaiting_sniper_threshold"
-        await bot.answer_callback(cb_id, "Введіть поріг урону")
-        await bot.send_message(chat_id, "⚙️ Введіть ціле позитивне число урону (наприклад: <code>40000</code>, <code>40k</code> або <code>1.5m</code>):")
+        await bot.answer_callback(cb_id, "Введіть поріг шкоди")
+        await bot.send_message(chat_id, "⚙️ Введіть ціле позитивне число шкоди (наприклад: <code>40000</code>, <code>40k</code> або <code>1.5m</code>):")
         return
 
     elif data.startswith("set_th_"):
         new_th = int(data.replace("set_th_", ""))
         bot.subscribers_db.set_user_threshold(chat_id, new_th)
-        th_display = "Без обмежень" if new_th > 10000000 else f"{new_th:,} dmg".replace(",", " ")
+        th_display = "Без обмежень" if new_th > 10000000 else f"{format_int(new_th)} dmg"
         await bot.answer_callback(cb_id, f"Ваш особистий поріг: {th_display}")
         if msg_id:
             await bot.edit_message(chat_id, msg_id, build_sniper_menu_text(bot.subscribers_db, chat_id), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
@@ -804,7 +822,7 @@ async def handle_text_message(bot: Any, msg: dict):
             await bot.send_message(chat_id, "✅ Прив'язку бійця очищено.", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
         else:
             bot.subscribers_db.set_fighter_username(chat_id, raw)
-            await bot.send_message(chat_id, f"✅ Прив'язано бійця: <b>{raw}</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
+            await bot.send_message(chat_id, f"✅ Прив'язано бійця: <b>{escape_html(raw)}</b>", build_pill_regen_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_sniper_threshold" and not text.startswith("/"):
@@ -822,7 +840,7 @@ async def handle_text_message(bot: Any, msg: dict):
             if val < 1:
                 raise ValueError("Must be >= 1")
             bot.subscribers_db.set_user_threshold(chat_id, val)
-            await bot.send_message(chat_id, f"✅ Особистий поріг урону встановлено: <b>≤ {val:,} dmg</b>".replace(",", " "), build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
+            await bot.send_message(chat_id, f"✅ Особистий поріг шкоди встановлено: <b>≤ {format_int(val)} dmg</b>", build_sniper_menu_keyboard(bot.subscribers_db, chat_id))
         except ValueError:
             await bot.send_message(chat_id, "❌ Введіть коректне позитивне число (наприклад: <code>40000</code> або <code>40k</code>).")
         return
@@ -852,7 +870,7 @@ async def handle_text_message(bot: Any, msg: dict):
             if len(parts) == 2 and parts[1].strip().isdigit():
                 t_id = int(parts[1].strip())
             bot.subscribers_db.set_user_group_chat(chat_id, g_id, t_id)
-            await bot.send_message(chat_id, f"✅ Груповий чат збережено: <code>{raw}</code>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
+            await bot.send_message(chat_id, f"✅ Груповий чат збережено: <code>{escape_html(raw)}</code>", build_group_menu_keyboard(bot.subscribers_db, chat_id))
         return
 
     elif first_word in ("/battles", "/битви", "/purple", "/фіол") or clean_cmd in ("battles", "битви", "purple", "фіол"):
@@ -881,12 +899,12 @@ async def handle_text_message(bot: Any, msg: dict):
             try:
                 val = int(raw_val)
                 bot.subscribers_db.set_user_threshold(chat_id, val)
-                await bot.send_message(chat_id, f"✅ <b>Ваш особистий поріг оновлено:</b> <code>{val:,} dmg</code>\nТепер ви отримуватимете пуші та результати /snipe тільки для битв до цього урону.".replace(",", " "))
+                await bot.send_message(chat_id, f"✅ <b>Ваш особистий поріг оновлено:</b> <code>{format_int(val)} dmg</code>\nТепер ви отримуватимете пуші та результати /snipe тільки для битв до цього значення шкоди.")
             except ValueError:
                 await bot.send_message(chat_id, "⚠️ Будь ласка, вкажіть число, наприклад: <code>/threshold 75000</code> або <code>/threshold 75k</code>")
         else:
             curr_th = bot.subscribers_db.get_user_threshold(chat_id)
-            await bot.send_message(chat_id, f"🎯 <b>Ваш особистий поріг снайпінгу:</b> <code>{curr_th:,} dmg</code>\nЩоб змінити, введіть: <code>/threshold 75000</code> або натисніть кнопку в меню.".replace(",", " "))
+            await bot.send_message(chat_id, f"🎯 <b>Ваш особистий поріг снайпінгу:</b> <code>{format_int(curr_th)} dmg</code>\nЩоб змінити, введіть: <code>/threshold 75000</code> або натисніть кнопку в меню.")
 
     elif first_word in ("/sniper_on",) or clean_cmd in ("sniper_on", "вкл"):
         bot.subscribers_db.set_sniper_alerts(chat_id, True)
@@ -1097,7 +1115,7 @@ async def handle_text_message(bot: Any, msg: dict):
         if not svc.country_id:
             await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
             return
-        await bot.send_message(chat_id, svc.build_daily_report())
+        await bot.send_message(chat_id, svc.build_daily_report(), parse_mode="HTML")
 
     elif first_word in ("/donations_week",) or clean_cmd == "donations_week":
         from donation_service import get_donation_monitor_service
@@ -1105,7 +1123,7 @@ async def handle_text_message(bot: Any, msg: dict):
         if not svc.country_id:
             await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
             return
-        await bot.send_message(chat_id, svc.build_weekly_report())
+        await bot.send_message(chat_id, svc.build_weekly_report(), parse_mode="HTML")
 
     elif first_word in ("/donations_sync",) or clean_cmd == "donations_sync":
         if not (bot._is_admin(from_user.get("id"), chat_id) or bot.subscribers_db.is_contract_officer(chat_id)):
@@ -1142,10 +1160,10 @@ async def handle_text_message(bot: Any, msg: dict):
         all_subs = bot.subscribers_db.get_all_subscribers()
         sub_text = f"👥 <b>Підписники снайпер-бота ({len(all_subs)} бійців):</b>\n\n"
         for cid, u in all_subs.items():
-            name = u.get("first_name", "Fighter")
-            uname = f"@{u['username']}" if u.get("username") and u['username'] != "Unknown" else "без юзернейму"
+            name = escape_html(u.get("first_name", "Fighter"))
+            uname = f"@{escape_html(u['username'])}" if u.get("username") and u['username'] != "Unknown" else "без юзернейму"
             s_ico = "🎯" if u.get("sniper_alerts", True) else "⚪"
             c_ico = "💰" if u.get("contract_alerts", False) else "⚪"
             a_ico = "📜" if u.get("auction_alerts", False) else "⚪"
-            sub_text += f"• <code>{cid}</code>: <b>{name}</b> ({uname}) [{s_ico} {c_ico} {a_ico}]\n"
+            sub_text += f"• <code>{escape_html(cid)}</code>: <b>{name}</b> ({uname}) [{s_ico} {c_ico} {a_ico}]\n"
         await bot.send_message(chat_id, sub_text)

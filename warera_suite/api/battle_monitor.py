@@ -14,6 +14,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from battle_analyzer import WarEraBattleAnalyzer
+from telegram_base import pluralize_uk
 
 console = Console()
 
@@ -36,9 +37,9 @@ def generate_battles_table(battles: List[dict], user_nick: Optional[str] = None,
     table.add_column("Регіон / Битва", style="white", ratio=3)
     table.add_column("Раунд & Очки", justify="center", ratio=2)
     table.add_column("⏳ Час до кінця", justify="center", ratio=2)
-    table.add_column("🎯 Раунд: Мін. дамаг", justify="right", ratio=2)
+    table.add_column("🎯 Раунд: Мін. шкода", justify="right", ratio=2)
     table.add_column("Предмет раунду", justify="left", ratio=3)
-    table.add_column("🏆 Битва: Мін. дамаг", justify="right", ratio=2)
+    table.add_column("🏆 Битва: Мін. шкода", justify="right", ratio=2)
     table.add_column("Посилання", justify="center", ratio=1)
 
     for b in battles:
@@ -167,7 +168,7 @@ async def run_once(user_nick: Optional[str] = None, sniper_only: bool = False):
         # General mode: if there are sniper window battles, highlight them with an alert panel!
         if sniper_battles:
             panel = Panel(
-                f"[bold green]🔥 ЗНАЙДЕНО {len(sniper_battles)} БИТВИ В СНАЙПЕРСЬКОМУ ВІКНІ (15–20 хв до кінця)![/bold green]\n"
+                f"[bold green]🔥 ЗНАЙДЕНО {len(sniper_battles)} {pluralize_uk(len(sniper_battles), 'БИТВУ', 'БИТВИ', 'БИТВ').upper()} В СНАЙПЕРСЬКОМУ ВІКНІ (15–20 хв до кінця)![/bold green]\n"
                 f"У цих битвах поріг шкоди майже зафіксований — найкращий час для захоплення фіолу:",
                 title="[bold magenta]🎯 СНАЙПЕРСЬКА ТРИВОГА[/bold magenta]",
                 border_style="green"

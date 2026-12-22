@@ -18,6 +18,7 @@ import config
 from battle_analyzer import get_shared_battle_analyzer, WarEraBattleAnalyzer
 from data_manager import get_data_file
 from subscribers_db import SubscribersDB, get_shared_subscribers_db
+from telegram_base import TelegramSender, escape_html, format_int
 
 try:
     from zoneinfo import ZoneInfo
@@ -61,6 +62,7 @@ class BattleSniperWorker:
         self.total_alerts_sent = 0
         self.last_check_time: Optional[str] = None
         self._http_client: Optional[httpx.AsyncClient] = None
+        self._tg_sender: Optional[TelegramSender] = None
         self._load_dedup_state()
 
     def _load_dedup_state(self) -> None:
@@ -116,14 +118,14 @@ class BattleSniperWorker:
         return self._http_client
 
     async def close(self):
+        if self._tg_sender:
+            await self._tg_sender.close()
         if self._http_client and not self._http_client.is_closed:
             await self._http_client.aclose()
         await self.analyzer.close()
 
     def format_dmg(self, val: Optional[int]) -> str:
-        if val is None:
-            return "—"
-        return f"{val:,}".replace(",", " ")
+        return format_int(val)
 
     async def send_telegram_alert(self, chat_id: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗", reply_markup: Optional[Dict[str, Any]] = None, message_thread_id: Optional[int] = None):
         if not str(chat_id).startswith("-") and self.subscribers_db.is_in_quiet_hours(str(chat_id)):
@@ -132,33 +134,26 @@ class BattleSniperWorker:
         token = config.TELEGRAM_SNIPER_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN
         if not token:
             return
-        client = await self.get_client()
-        url = f"https://api.telegram.org/bot{token}/sendMessage"
-        
         if reply_markup is None:
             reply_markup = {
                 "inline_keyboard": [
                     [{"text": btn_text, "url": battle_url}]
                 ]
             }
-
-        payload = {
-            "chat_id": chat_id,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": False,
-            "reply_markup": reply_markup
-        }
-        if message_thread_id is not None:
-            payload["message_thread_id"] = message_thread_id
-        try:
-            r = await client.post(url, json=payload)
-            if r.status_code == 200:
-                self.total_alerts_sent += 1
-            else:
-                logger.error(f"Failed to send sniper alert to {chat_id}: {r.text}")
-        except Exception as e:
-            logger.error(f"Error sending sniper alert to {chat_id}: {e}")
+        if self._tg_sender is None or self._tg_sender.token != token:
+            self._tg_sender = TelegramSender(token=token, timeout=15.0)
+        if self._http_client is not None and self._tg_sender._http_client is None:
+            self._tg_sender._http_client = self._http_client
+        msg_id = await self._tg_sender.send_message(
+            chat_id=chat_id,
+            text=text,
+            reply_markup=reply_markup,
+            message_thread_id=message_thread_id,
+            parse_mode="HTML",
+            disable_web_page_preview=False,
+        )
+        if msg_id is not None:
+            self.total_alerts_sent += 1
 
     async def _maybe_send_group_ping(self, cid: str, event_type: str, text: str, battle_url: str, btn_text: str = "⚔️ Відкрити битву на WarEra ↗"):
         """Sends a duplicate alert with user ping to the configured group chat/topic if enabled."""
@@ -331,27 +326,31 @@ class BattleSniperWorker:
 
             hp_curr = float(m.get("health_curr", 0) or 0)
             hp_max = float(m.get("health_max", 0) or 0)
-            hp_regen = round(hp_max * 0.1, 1)
+            hp_regen = round(float(m.get("health_regen") or (hp_max * 0.1)), 1)
             hp_lost = round(max(0.0, hp_curr + hp_regen - hp_max), 1)
 
             hg_curr = float(m.get("hunger_curr", 0) or 0)
             hg_max = float(m.get("hunger_max", 0) or 0)
-            hg_regen = round(hg_max * 0.1, 1)
+            hg_regen = round(float(m.get("hunger_regen") or (hg_max * 0.1)), 1)
             hg_lost = round(max(0.0, hg_curr + hg_regen - hg_max), 1)
 
             if hp_lost <= 0 and hg_lost <= 0:
                 continue
 
-            parts = [f"💊 <b>Реген під пігулкою за 5 хв ({m.get('username')})</b>"]
+            parts = [
+                f"💊 <b>РЕГЕН ПІД ПІГУЛКОЮ • {escape_html(m.get('username'))}</b>",
+                "<blockquote>",
+            ]
             if hp_lost > 0:
                 parts.append(
-                    f"❤️ HP: <code>{hp_curr:g}/{hp_max:g}</code> (+{hp_regen:g}/год) — переповнення <b>{hp_lost:g}</b>"
+                    f"❤️ HP: <code>{hp_curr:g}/{hp_max:g}</code> (+<code>{hp_regen:g}</code>/год) • втрата <code>{hp_lost:g}</code>"
                 )
             if hg_lost > 0:
                 parts.append(
-                    f"🥪 Ситість: <code>{hg_curr:g}/{hg_max:g}</code> (+{hg_regen:g}/год) — переповнення <b>{hg_lost:g}</b>"
+                    f"🥪 Ситість: <code>{hg_curr:g}/{hg_max:g}</code> (+<code>{hg_regen:g}</code>/год) • втрата <code>{hg_lost:g}</code>"
                 )
-            parts.append("<i>Злийте реген до XX:00, щоб не втратити ресурс.</i>")
+            parts.append("Злийте реген до XX:00, щоб не втратити ресурс.")
+            parts.append("</blockquote>")
             msg = "\n".join(parts)
 
             try:
@@ -367,35 +366,30 @@ class BattleSniperWorker:
         focused_side: str = "all",
         order_color_label: Optional[str] = None,
     ) -> str:
-        reg = contract.get("region", "Невідомий регіон")
+        reg = escape_html(contract.get("region", "Невідомий регіон"))
         btype = "Війна" if contract.get("type") == "war" else "Повстання"
         side_label = "Атака" if contract.get("side") == "attacker" else "Оборона"
-        country = f"{contract.get('flag', '🏳️')} {contract.get('country', 'Unknown')}"
+        country = f"{contract.get('flag', '🏳️')} {escape_html(contract.get('country', 'Unknown'))}"
         rate = contract.get("ratePer1k", 0.0)
         pool = contract.get("pool", 0.0)
         r_num = contract.get("roundNumber", 1)
         eta = contract.get("etaMinutes", 0)
+        pool_formatted = format_int(int(round(float(pool or 0))))
 
-        pool_formatted = f"{pool:,.0f}".replace(",", " ")
-        if is_focused:
-            lines = [
-                f"🎯 <b>Фокус-баунті: {reg}</b> (<i>{btype}</i>)",
-                f"🛡 {side_label} ({country}) • Р#{r_num} • ~{eta} хв",
-                f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
-            ]
-            if focused_side in ("attacker", "defender"):
-                lines.append(f"<i>Відстежується лише {side_label} цієї битви</i>")
-            else:
-                lines.append("<i>Відстежуються обидві сторони цієї битви</i>")
-            return "\n".join(lines)
+        source_tag = "🎯 Свій фокус" if is_focused else (
+            f"🗺 Ордер країни ({escape_html(order_color_label)})" if order_color_label else "🗺 Ордер країни"
+        )
+        sniper_dot = " 🔴" if contract.get("isSniperWindow") else ""
 
-        order_prefix = f"{order_color_label} • " if order_color_label else ""
-        sniper_tag = " 🎯 [15–20 хв]" if contract.get("isSniperWindow") else ""
-        return "\n".join([
-            f"💰 <b>{order_prefix}Баунті: {reg}</b> (<i>{btype}</i>){sniper_tag}",
-            f"🛡 {side_label} ({country}) • Р#{r_num} • ~{eta} хв",
-            f"💵 {rate} 🪙 / 1k • Пул: {pool_formatted} 🪙",
-        ])
+        lines = [
+            f"💰 <b>БАУНТІ • {reg}</b>{sniper_dot}",
+            "<blockquote>",
+            f"Джерело: <b>{source_tag}</b> • <i>{btype}</i>",
+            f"Сторона: <b>{side_label}</b> ({country}) • Р#<code>{r_num}</code> • <code>~{eta} хв</code>",
+            f"Ставка: <code>{rate}g / 1k</code> • Пул: <code>{pool_formatted}g</code>",
+            "</blockquote>",
+        ]
+        return "\n".join(lines)
 
     def build_auction_alert_message(
         self,
@@ -475,12 +469,17 @@ class BattleSniperWorker:
         else:
             salvo_line = "⚔️ Залп клану: <i>тимчасово недоступно</i>"
 
-        order_prefix = f"{order_color_label} • " if order_color_label else "💰 • "
+        order_prefix = f" ({escape_html(order_color_label)})" if order_color_label else ""
+        safe_reg = escape_html(reg)
+        safe_country = escape_html(country)
+        budget_fmt = format_int(int(round(float(budget or 0))))
         lines = [
-            f"📜 <b>{order_prefix}Аукціон контракту: {reg}</b> (<i>{btype}</i> • {scope_label})",
-            f"🛡 {side_label} ({country}) • ⏱ {time_left_str}",
-            f"💰 {budget:,.0f} 🪙 ({rate} 🪙/1k) • 🎯 Вимога: <code>{self.format_dmg(min_dmg)}</code> шкоди".replace(",", " "),
+            f"🛡 <b>АУКЦІОН КОНТРАКТУ • {safe_reg}</b>{order_prefix}",
+            "<blockquote>",
+            f"<i>{btype}</i> • <code>{scope_label}</code> • <b>{side_label}</b> ({safe_country}) • <code>{time_left_str}</code>",
+            f"Бюджет: <code>{budget_fmt}g</code> (<code>{rate}g/1k</code>) • Вимога: <code>{self.format_dmg(min_dmg)}</code> шкоди",
             salvo_line,
+            "</blockquote>",
         ]
         return "\n".join(lines)
 
@@ -520,13 +519,19 @@ class BattleSniperWorker:
         gap = rc.get("gap_to_next", 0)
         total_purple = rc.get("total_purple_plus_items", 1)
 
-        fire_tag = "🔥 " if min_dmg < 100_000 else ""
+        urgent_tag = "🔴 " if min_dmg < 100_000 else ""
+        safe_reg = escape_html(reg)
+        safe_item = escape_html(item_name)
+        safe_holder = escape_html(holder)
 
         lines = [
-            f"🎯 {fire_tag}<b>Фіол-слот: {reg}</b> (<i>{btype}</i> • Р#{r_num})",
-            f"⏱ ~{mins} хв • Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (Ранг #{cutoff_rank})",
-            f"🎁 {item_name} • Тримає: <code>{holder}</code>",
-            f"💡 <i>Нанесіть від <b>{self.format_dmg(min_dmg + 1)}</b> шкоди, щоб перехопити слот.</i>",
+            f"🟣 {urgent_tag}<b>ФІОЛЕТОВИЙ ДРОП • {safe_reg}</b>",
+            "<blockquote>",
+            f"<i>{btype}</i> • Р#<code>{r_num}</code> • До кінця: <code>~{mins} хв</code>",
+            f"Поріг: <code>{self.format_dmg(min_dmg)}</code> шкоди (ранг #<code>{cutoff_rank}</code>)",
+            f"Лут: {safe_item} • Тримає: <code>{safe_holder}</code>",
+            f"Для перехоплення: від <code>{self.format_dmg(min_dmg + 1)}</code> шкоди",
+            "</blockquote>",
         ]
         return "\n".join(lines)
 
@@ -604,7 +609,7 @@ class BattleSniperWorker:
                             remove_fn(cid, b_id)
                             reset_text = (
                                 f"🏁 <b>Битва завершилась!</b>\n\n"
-                                f"Битва <b>{b_name}</b> завершилася.\n"
+                                f"Битва <b>{escape_html(b_name)}</b> завершилася.\n"
                                 f"🎯 <b>Фокус ({label}) автоматично знято.</b>"
                             )
                             try:
@@ -704,16 +709,21 @@ class BattleSniperWorker:
                         else:
                             logger.debug(f"Skipping alert for {cid}: min_dmg {min_dmg} > {user_th} or mins {mins_left} > {user_mins}")
 
-        # 2. Process active battle contracts (bounties):
-        #    - Country-order bounties go ONLY to configured Telegram groups (deduplicated per group/topic, no DMs).
-        #    - Personal focused battles (if any) still notify the focusing user via DM.
+        # 2. Process active battle contracts (bounties) with Manual-Override Auto-Bounties:
+        #    - Priority country-order bounties go to configured Telegram groups (deduplicated per group/topic).
+        #    - Users with manual focus receive DM alerts ONLY for their focused battles (override mode).
+        #    - Users WITHOUT manual focus who enabled bounty alerts (contract_alerts=True) receive DM alerts
+        #      for priority country-order bounties meeting their min_bounty_rate (auto mode).
         auth_cids = self.subscribers_db.get_all_authorized_chat_ids()
         group_targets: List[tuple[str, Optional[int]]] = []
         seen_groups = set()
         focused_chat_ids: List[str] = []
+        auto_bounty_chat_ids: List[str] = []
         for cid in auth_cids:
             if self.subscribers_db.get_user_focused_battles(cid):
                 focused_chat_ids.append(cid)
+            elif self.subscribers_db.get_user_prefs(cid).get("contract_alerts", False):
+                auto_bounty_chat_ids.append(cid)
             gs = self.subscribers_db.get_user_group_settings(cid)
             g_chat = gs.get("group_chat_id")
             if gs.get("enabled") and g_chat and gs.get("events", {}).get("bounty", True):
@@ -723,7 +733,7 @@ class BattleSniperWorker:
                     seen_groups.add(g_key)
                     group_targets.append((str(g_chat), topic_id))
 
-        if group_targets or focused_chat_ids:
+        if group_targets or focused_chat_ids or auto_bounty_chat_ids:
             try:
                 active_contracts = await self.analyzer.get_active_contracts()
                 active_contract_keys = set()
@@ -756,11 +766,12 @@ class BattleSniperWorker:
                     active_contract_keys.add(c_key)
 
                     url = c.get("wareraUrl", f"https://app.warera.io/battle/{b_id}")
+                    order_color_label = order_map.get((b_id, side))
+                    is_priority_order = bool(order_color_label)
 
                     # 2a. Group broadcast strictly aligned with countryOrders (battleId + side)
                     if group_targets and not (b_id and self.subscribers_db.is_battle_ignored(b_id)):
-                        order_color_label = order_map.get((b_id, side))
-                        if (not auto_orders) or order_color_label:
+                        if (not auto_orders) or is_priority_order:
                             group_msg: Optional[str] = None
                             for g_chat, topic_id in group_targets:
                                 group_bounty_key = f"{c_key}_{g_chat}_{topic_id}"
@@ -784,7 +795,42 @@ class BattleSniperWorker:
                                 except Exception as e:
                                     logger.error(f"Failed to deliver group bounty alert to {g_chat}: {e}")
 
-                    # 2b. Personal focused battle DMs
+                    # 2b. Auto-bounty DMs for users WITHOUT manual focus (strictly priority country orders)
+                    if auto_bounty_chat_ids and is_priority_order and not (b_id and self.subscribers_db.is_battle_ignored(b_id)):
+                        auto_msg: Optional[str] = None
+                        for cid in auto_bounty_chat_ids:
+                            user_contract_key = f"{c_key}_{cid}"
+                            if user_contract_key in self.alerted_user_contracts:
+                                continue
+                            user_min_rate = float(self.subscribers_db.get_user_min_bounty_rate(cid) or 0.0)
+                            if rate < user_min_rate:
+                                continue
+                            if auto_msg is None:
+                                auto_msg = self.build_contract_alert_message(
+                                    c,
+                                    is_focused=False,
+                                    order_color_label=order_color_label,
+                                )
+                            kb = [
+                                [
+                                    {"text": "💰 Відкрити баунті ↗", "url": url},
+                                    {"text": "⚙️ Баунті", "callback_data": "menu_bounties"},
+                                ],
+                            ]
+                            try:
+                                await self.send_telegram_alert(
+                                    cid,
+                                    auto_msg,
+                                    url,
+                                    btn_text="💰 Відкрити баунті ↗",
+                                    reply_markup={"inline_keyboard": kb},
+                                )
+                                self.alerted_user_contracts.add(user_contract_key)
+                                await asyncio.sleep(0.05)
+                            except Exception as e:
+                                logger.error(f"Failed to deliver auto bounty alert to {cid}: {e}")
+
+                    # 2c. Personal focused battle DMs (manual override replaces country orders)
                     for cid in focused_chat_ids:
                         user_contract_key = f"{c_key}_{cid}"
                         if user_contract_key in self.alerted_user_contracts:
@@ -802,10 +848,10 @@ class BattleSniperWorker:
                         logger.info(f"🎯 Firing FOCUSED bounty alert for {c.get('region')} ({side}) to {cid} (rate: {rate}, side: {focused_side})")
                         msg = self.build_contract_alert_message(c, is_focused=True, focused_side=focused_side)
                         kb = [
-                            [{"text": "💰 Відкрити баунті на WarEra ↗", "url": url}],
+                            [{"text": "💰 Відкрити баунті ↗", "url": url}],
                             [
-                                {"text": "🔄 Змінити сторону", "callback_data": f"focus_select_side_{b_id}"},
-                                {"text": "❌ Зняти фокус", "callback_data": "bounty_unfocus"},
+                                {"text": "🔄 Сторона", "callback_data": f"focus_select_side_{b_id}"},
+                                {"text": "↩️ Ордери країни", "callback_data": "bounty_unfocus"},
                             ],
                         ]
                         try:
@@ -813,7 +859,7 @@ class BattleSniperWorker:
                                 cid,
                                 msg,
                                 url,
-                                btn_text="💰 Відкрити баунті на WarEra ↗",
+                                btn_text="💰 Відкрити баунті ↗",
                                 reply_markup={"inline_keyboard": kb}
                             )
                             self.alerted_user_contracts.add(user_contract_key)
@@ -845,8 +891,8 @@ class BattleSniperWorker:
         b_id = contract.get("battleId", "")
         url = f"https://app.warera.io/battle/{b_id}" if b_id else "https://app.warera.io/battles"
         msg = (
-            f"⚔️ <b>Контракт взято! Вливаємо шкоду...</b>\n"
-            f"📍 {b_name} • 🛡 {side_label}"
+            f"⚔️ <b>КОНТРАКТ ВЗЯТО • {escape_html(b_name)}</b>\n"
+            f"<blockquote>Сторона: <b>{side_label}</b>\nВливаємо шкоду за наказом клану.</blockquote>"
         )
         auth_cids = self.subscribers_db.get_all_authorized_chat_ids()
         # Send a single deduplicated announcement ONLY to configured group chats/topics (no DMs)

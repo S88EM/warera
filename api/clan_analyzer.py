@@ -27,6 +27,11 @@ import config
 from clan_history_db import ClanHistoryDB
 from warera_client import WarEraClient, get_warera_client
 from combat_constants import (
+    ARMOR_SOFTCAP_K,
+    DODGE_SOFTCAP_K,
+    BASE_HP_COST_PER_HIT,
+    MIN_HP_COST_PER_HIT,
+    classify_pill_status,
     extract_mastery_points,
     extract_spent_mastery_points,
     extract_total_skill_points,
@@ -280,6 +285,9 @@ class WarEraClanAnalyzer:
             pill_remaining_tip = ""
             can_drink_before_reset = False
 
+            _classified_pill, _buff_end_dt, _debuff_end_dt = classify_pill_status(
+                buffs, now_utc, buff_pct=buff_pct, debuff_pct=debuff_pct
+            )
             if build_type == "ECO":
                 pill_status = "ECO_SUPPORT"
                 pill_label = "🚜 Еко-тил"
@@ -287,7 +295,7 @@ class WarEraClanAnalyzer:
                 pill_tip = "Економічний білд. Таблетка для боїв зазвичай не потрібна."
                 pill_time_label = "еко-тил"
                 can_drink_before_reset = False
-            elif buff_pct >= 50.0 or (buffs and "cocain" in buffs.get("buffCodes", [])):
+            elif _classified_pill == "ACTIVE":
                 pill_status = "ACTIVE"
                 pill_label = "💊 Баф (+60%)"
                 pill_color = "emerald"
@@ -308,7 +316,7 @@ class WarEraClanAnalyzer:
                         pill_time_label = "активна"
                 else:
                     pill_time_label = "активна"
-            elif debuff_pct >= 50.0 or (buffs and "cocain" in buffs.get("debuffCodes", [])):
+            elif _classified_pill == "COOLDOWN":
                 pill_status = "COOLDOWN"
                 pill_label = "⏳ Дебаф (-60%)"
                 pill_color = "rose"
@@ -379,16 +387,16 @@ class WarEraClanAnalyzer:
             game_armor_softcap = float(skills.get("armor", {}).get("totalAfterSoftCap", 0))
             game_dodge_softcap = float(skills.get("dodge", {}).get("totalAfterSoftCap", 0))
 
-            # Exact WarEra diminishing returns (canonical formula from game client)
-            armor_reduction = (total_raw_armor / (total_raw_armor + 40.0)) if total_raw_armor > 0 else 0.0
-            dodge_fraction = (total_raw_dodge / (total_raw_dodge + 40.0)) if total_raw_dodge > 0 else 0.0
+            # Exact WarEra diminishing returns (canonical SSOT constants)
+            armor_reduction = (total_raw_armor / (total_raw_armor + ARMOR_SOFTCAP_K)) if total_raw_armor > 0 else 0.0
+            dodge_fraction = (total_raw_dodge / (total_raw_dodge + DODGE_SOFTCAP_K)) if total_raw_dodge > 0 else 0.0
 
             eff_armor_pct = armor_reduction * 100.0
             eff_dodge_pct = dodge_fraction * 100.0
 
-            # Effective HP cost per hit (canonical WarEra game formula: base 10.0 HP)
-            base_hit_cost = 10.0
-            hp_cost_per_hit = max(0.5, base_hit_cost * (1.0 - armor_reduction) * (1.0 - dodge_fraction))
+            # Effective HP cost per hit (canonical WarEra game formula)
+            base_hit_cost = BASE_HP_COST_PER_HIT
+            hp_cost_per_hit = max(MIN_HP_COST_PER_HIT, base_hit_cost * (1.0 - armor_reduction) * (1.0 - dodge_fraction))
 
             # Hits per day from natural HP pool
             hits_per_day_natural = daily_hp_pool / hp_cost_per_hit

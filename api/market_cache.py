@@ -38,19 +38,9 @@ CONSUMABLE_KEYS = [
     "ammo",
     "heavyAmmo",
 ]
-DEFAULT_CONSUMABLE_PRICES = {
-    "cookedFish": 7.85,
-    "fish": 3.98,
-    "steak": 3.05,
-    "bread": 1.40,
-    "cocain": 34.80,
-    "scrap": 0.26,
-    "case1": 3.89,
-    "case2": 26.92,
-    "lightAmmo": 0.20,
-    "ammo": 0.84,
-    "heavyAmmo": 3.08,
-}
+from combat_constants import DEFAULT_CONSUMABLE_PRICES as _SSOT_DEFAULT_CONSUMABLE_PRICES
+
+DEFAULT_CONSUMABLE_PRICES = dict(_SSOT_DEFAULT_CONSUMABLE_PRICES)
 
 
 def get_cache_path() -> Path:

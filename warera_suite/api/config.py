@@ -11,7 +11,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).parent
 
 # Application Versioning
-APP_VERSION = "b.0001.167"
+APP_VERSION = "b.0001.168"
 
 # Load API key from API_key.txt if present
 def get_api_key() -> str:
@@ -117,15 +117,27 @@ TELEGRAM_CHAT_IDS: List[str] = get_telegram_chat_ids()
 
 # Battle Purple Sniper thresholds
 SNIPER_MAX_DAMAGE: int = int(os.getenv("SNIPER_MAX_DAMAGE", "75000"))
+SNIPER_WINDOW_MINUTES: int = int(os.getenv("SNIPER_WINDOW_MINUTES", "20"))
 
 SNIPER_BOT_PASSWORD: str = os.getenv("SNIPER_BOT_PASSWORD", "")
 
-# Clan defaults
+# Clan & Country defaults (SSOT)
 DEFAULT_CLAN_OWNER: str = os.getenv("DEFAULT_CLAN_OWNER", "Luc1fer")
 DEFAULT_MU_ID: str = os.getenv("DEFAULT_MU_ID", "69af3162a583a3b5f9941e71")
+WARERA_MU_ID: str = os.getenv("WARERA_MU_ID", DEFAULT_MU_ID).strip()
+MY_CLAN_ID: str = os.getenv("MY_CLAN_ID", WARERA_MU_ID).strip()
+MY_COUNTRY_ID: str = os.getenv("MY_COUNTRY_ID", "").strip()
 
-# Optional Web Dashboard API token for mutating POST endpoints outside Home Assistant Ingress
+# Persistent data & shared watcher files
+WARERA_DATA_DIR: str = os.getenv("WARERA_DATA_DIR", "").strip()
+WARERA_ACTIVE_CONTRACT_FILE: str = os.getenv("WARERA_ACTIVE_CONTRACT_FILE", "/share/warera_active_contract.json").strip()
+WARERA_COUNTRY_DONATIONS_FILE: str = os.getenv("WARERA_COUNTRY_DONATIONS_FILE", "/share/warera_country_donations.json").strip()
+
+# Optional Web Dashboard API token & trusted HA Ingress peer IPs
 DASHBOARD_API_TOKEN: str = os.getenv("DASHBOARD_API_TOKEN", "").strip()
+TRUSTED_INGRESS_IPS = tuple(
+    ip.strip() for ip in os.getenv("TRUSTED_INGRESS_IPS", "").split(",") if ip.strip()
+)
 
 # Clan Country Donation Monitor & Scheduled Reports
 DONATION_MONITOR_ENABLED: bool = os.getenv("DONATION_MONITOR_ENABLED", "false").lower() in ("true", "1", "yes")

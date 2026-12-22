@@ -38,9 +38,9 @@ logger = logging.getLogger("WarEraSniperBot")
 
 class SniperBotController(BaseTelegramBot):
     def __init__(self, token: Optional[str] = None, password: Optional[str] = None):
-        resolved_token = (token or getattr(config, "TELEGRAM_SNIPER_BOT_TOKEN", None) or os.getenv("TELEGRAM_SNIPER_BOT_TOKEN", "")).strip()
+        resolved_token = (token or getattr(config, "TELEGRAM_SNIPER_BOT_TOKEN", None) or "").strip()
         super().__init__(token=resolved_token)
-        self.password = (password or getattr(config, "SNIPER_BOT_PASSWORD", "") or os.getenv("SNIPER_BOT_PASSWORD", "")).strip()
+        self.password = (password or getattr(config, "SNIPER_BOT_PASSWORD", "") or "").strip()
         self.subscribers_db = get_shared_subscribers_db()
         self.running = False
         self._commands_registered = False
@@ -78,8 +78,8 @@ class SniperBotController(BaseTelegramBot):
         contracts = await analyzer.get_active_contracts()
         if not contracts:
             text = (
-                "💰 <b>WarEra · Активні Баунті (виплати за урон):</b>\n\n"
-                "<i>Наразі немає битв з активними виплатами за урон або пул монет вичерпано.</i>\n\n"
+                "💰 <b>WarEra · Активні Баунті (виплати за шкоду):</b>\n\n"
+                "<i>Наразі немає битв з активними виплатами за шкоду або пул монет вичерпано.</i>\n\n"
                 "💡 <i>Ви можете обрати активну битву через кнопку нижче, щоб отримувати сповіщення, "
                 "щойно в ній з'явиться будь-яке нове баунті!</i>"
             )
@@ -112,16 +112,12 @@ class SniperBotController(BaseTelegramBot):
         if not self.token or self._commands_registered:
             return
         commands = [
-            {"command": "start", "description": "Головне меню та налаштування"},
-            {"command": "snipe", "description": "Битви на фінішній прямі (15–20 хв)"},
-            {"command": "battles", "description": "Всі активні битви з фіолетовим дропом"},
-            {"command": "bounties", "description": "Битви з виплатами за урон (баунті)"},
-            {"command": "focus", "description": "Слідкувати за однією битвою"},
-            {"command": "rate", "description": "Налаштувати мінімальну ставку баунті"},
-            {"command": "cb", "description": "Налаштувати поріг бюджету контракту"},
-            {"command": "auctions", "description": "Найманські аукціони контрактів"},
-            {"command": "threshold", "description": "Змінити особистий поріг урону"},
-            {"command": "status", "description": "Поточний статус моніторингу"},
+            {"command": "menu", "description": "Головна панель бійця"},
+            {"command": "snipe", "description": "Гарячі битви (фіолетовий дроп)"},
+            {"command": "battles", "description": "Активні битви"},
+            {"command": "bounties", "description": "Активні баунті"},
+            {"command": "donations_today", "description": "Донати в країну за сьогодні"},
+            {"command": "donations_week", "description": "Донати в країну за тиждень"},
         ]
         try:
             client = await self.get_client()

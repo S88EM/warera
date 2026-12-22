@@ -179,8 +179,19 @@ def test_formatting_daily_weekly_sorting_and_empty_states():
             {"username": "Luc1fer", "total": Decimal("50")},
         ],
     )
-    assert daily == "21.12.26\nalpha - 50g\nLuc1fer - 50g\nM1ph - 20g"
-    assert format_daily_report(date(2026, 12, 21), []) == "21.12.26\nДонатів у країну за день не зафіксовано."
+    assert daily == (
+        "🏛 <b>ДОНАТИ В КРАЇНУ • 21.12.26</b>\n"
+        "<blockquote>\n"
+        "1. alpha — <code>50g</code>\n"
+        "2. Luc1fer — <code>50g</code>\n"
+        "3. M1ph — <code>20g</code>\n"
+        "</blockquote>\n"
+        "Всього: <code>120g</code>"
+    )
+    assert format_daily_report(date(2026, 12, 21), []) == (
+        "🏛 <b>ДОНАТИ В КРАЇНУ • 21.12.26</b>\n"
+        "<blockquote>⚪️ Донатів у країну за день не зафіксовано.</blockquote>"
+    )
 
     weekly = format_weekly_report(
         date(2026, 12, 21),
@@ -190,9 +201,17 @@ def test_formatting_daily_weekly_sorting_and_empty_states():
             {"username": "M1ph", "total": Decimal("140")},
         ],
     )
-    assert weekly == "Тижневий звіт (21.12.26 - 27.12.26)\nLuc1fer - 350g\nM1ph - 140g\n\nВсього: 490g"
+    assert weekly == (
+        "🏛 <b>ТИЖНЕВИЙ ЗВІТ • 21.12.26 – 27.12.26</b>\n"
+        "<blockquote>\n"
+        "1. Luc1fer — <code>350g</code>\n"
+        "2. M1ph — <code>140g</code>\n"
+        "</blockquote>\n"
+        "Всього: <code>490g</code>"
+    )
     assert format_weekly_report(date(2026, 12, 21), date(2026, 12, 27), []) == (
-        "Тижневий звіт (21.12.26 - 27.12.26)\nДонатів у країну за тиждень не зафіксовано."
+        "🏛 <b>ТИЖНЕВИЙ ЗВІТ • 21.12.26 – 27.12.26</b>\n"
+        "<blockquote>⚪️ Донатів у країну за тиждень не зафіксовано.</blockquote>"
     )
 
 

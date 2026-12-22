@@ -539,28 +539,22 @@ class DonationMonitorService:
         text: str,
         message_thread_id: Optional[int] = None,
     ) -> bool:
+        from telegram_base import TelegramSender
         token = config.TELEGRAM_SNIPER_BOT_TOKEN or config.TELEGRAM_BOT_TOKEN
         if not token or not chat_id:
             return False
-        client = await self.get_http_client()
-        url = f"https://api.telegram.org/bot{token}/sendMessage"
-        for chunk in split_telegram_message(text, max_len=4096):
-            payload: Dict[str, Any] = {
-                "chat_id": str(chat_id),
-                "text": chunk,
-                "disable_web_page_preview": True,
-            }
-            if message_thread_id is not None:
-                payload["message_thread_id"] = message_thread_id
-            try:
-                resp = await client.post(url, json=payload)
-                if resp.status_code != 200:
-                    logger.error("Failed to send donation report to %s: %s", chat_id, resp.text)
-                    return False
-            except Exception as e:
-                logger.error("Error sending donation report to %s: %s", chat_id, e)
-                return False
-        return True
+        sender = TelegramSender(token=token, timeout=15.0)
+        try:
+            msg_id = await sender.send_message(
+                chat_id=str(chat_id),
+                text=text,
+                message_thread_id=message_thread_id,
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
+            return msg_id is not None
+        finally:
+            await sender.close()
 
     async def run_scheduled_tick(self, now_utc: Optional[datetime] = None) -> None:
         """Single scheduler tick: periodic sync + 23:59 daily & Sunday 23:59:30 weekly reports."""

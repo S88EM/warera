@@ -987,9 +987,12 @@ function initArmorCalcWidget(m) {
     const pantsEl = document.getElementById('armorCalcPants');
     const skillEl = document.getElementById('armorCalcSkillArmor');
     if (!chestEl || !pantsEl || !skillEl) return;
-    chestEl.value = m.armor_chest || 0;
-    pantsEl.value = m.armor_pants || 0;
-    skillEl.value = m.armor_skill || 0;
+    // Read actual skill/equipment armor values from clan_analyzer payload (not non-existent armor_chest/pants/skill)
+    const armorSk = (m && m.skills && m.skills.armor) || {};
+    const eqArmor = Number(armorSk.equipment || m.equipped_armor || 0);
+    chestEl.value = Math.round(eqArmor / 2);
+    pantsEl.value = Math.round(eqArmor - Math.round(eqArmor / 2));
+    skillEl.value = Number(armorSk.value || 0);
     recalcArmorHpWidget();
 }
 
@@ -997,15 +1000,17 @@ function recalcArmorHpWidget() {
     const c = parseFloat(document.getElementById('armorCalcChest')?.value || '0') || 0;
     const p = parseFloat(document.getElementById('armorCalcPants')?.value || '0') || 0;
     const s = parseFloat(document.getElementById('armorCalcSkillArmor')?.value || '0') || 0;
-    const totalArmor = c + p + s;
-    const dmgMult = 1.0 - (totalArmor / 100.0);
-    const hpPerHit = Math.max(0.5, 10.0 * dmgMult);
+    const totalArmor = Math.max(0, c + p + s);
+    // Match backend SSOT (combat_constants.py): ARMOR_SOFTCAP_K = 32, MIN_HP_COST_PER_HIT = 0.50
+    const ARMOR_SOFTCAP_K = 32.0;
+    const armorRed = totalArmor > 0 ? (totalArmor / (totalArmor + ARMOR_SOFTCAP_K)) : 0.0;
+    const hpPerHit = Math.max(0.5, 10.0 * (1.0 - armorRed));
     const resArmor = document.getElementById('armorCalcResArmor');
     const resHp = document.getElementById('armorCalcResHp');
     const sumHp = document.getElementById('armorCalcSummaryHp');
-    if (resArmor) resArmor.innerText = `${totalArmor} · ${Math.round(totalArmor)}%`;
-    if (resHp) resHp.innerText = `${hpPerHit.toFixed(1)} HP/уд.`;
-    if (sumHp) sumHp.innerText = `${hpPerHit.toFixed(1)} HP/уд.`;
+    if (resArmor) resArmor.innerText = `${Math.round(totalArmor)} · ${(armorRed * 100).toFixed(1)}%`;
+    if (resHp) resHp.innerText = `${hpPerHit.toFixed(2)} HP/уд.`;
+    if (sumHp) sumHp.innerText = `${hpPerHit.toFixed(2)} HP/уд.`;
 }
 
 async function fetchCalculatorPlan(forceUnlock = false) {
@@ -1277,9 +1282,15 @@ async function saveCurrentTarget(andClose = true, silent = false) {
             }
         }
 
+        const postHeaders = { 'Content-Type': 'application/json' };
+        try {
+            const savedToken = localStorage.getItem('warera_dashboard_token');
+            if (savedToken) postHeaders['X-Dashboard-Token'] = savedToken;
+        } catch (e) {}
+
         const resp = await fetch(postUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: postHeaders,
             body: JSON.stringify({
                 username: activeCalcMember.username,
                 user_id: activeCalcMember.user_id || '',

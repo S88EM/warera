@@ -3,6 +3,18 @@
  * Standardized across Clan Intelligence, Battles Purple Sniper, and Market Scanner.
  */
 
+// Escape untrusted/dynamic text before interpolating into innerHTML
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+window.escapeHtml = escapeHtml;
+
 // Format numbers with space thousand-separators: 1234567 -> "1 234 567"
 function formatNumber(num) {
     if (num === null || num === undefined || isNaN(num)) return '0';
@@ -62,7 +74,7 @@ function showToast(msg, isSuccess = true) {
     const iconClass = isSuccess ? 'fa-circle-check text-emerald-400' : 'fa-circle-exclamation text-rose-400';
 
     toast.className = `fixed bottom-20 md:bottom-5 right-4 z-50 transform translate-y-0 opacity-100 transition-all duration-300 px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2.5 backdrop-blur-md ${bgClass}`;
-    toast.innerHTML = `<i class="fa-solid ${iconClass} text-sm"></i> <span>${msg}</span>`;
+    toast.innerHTML = `<i class="fa-solid ${iconClass} text-sm"></i> <span>${escapeHtml(msg)}</span>`;
 
     if (window._toastTimeout) clearTimeout(window._toastTimeout);
     window._toastTimeout = setTimeout(() => {

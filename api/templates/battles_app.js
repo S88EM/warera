@@ -287,21 +287,26 @@ function openModal(battleId, scope) {
         listEl.innerHTML = `<p class="text-xs text-ui-muted text-center py-6">Дані про ранг відсутні</p>`;
     } else {
         listEl.innerHTML = list.map(r => {
-            const isPurple = r.item_info.is_purple_plus;
-            const badgeClass = isPurple ? 'item-badge-epic' : (r.item_info.tier === 3 ? 'item-badge-rare' : (r.item_info.tier === 2 ? 'item-badge-uncommon' : 'item-badge-none'));
+            const tier = Number((r.item_info && r.item_info.tier) || 0);
+            const isPurple = r.item_info && r.item_info.is_purple_plus;
+            const badgeClass = tier >= 6 ? 'item-badge-mythic bg-red-500/20 text-red-400 border border-red-500/40'
+                : (tier === 5 ? 'item-badge-legendary bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                : (isPurple ? 'item-badge-epic' : (tier === 3 ? 'item-badge-rare' : (tier === 2 ? 'item-badge-uncommon' : 'item-badge-none'))));
             const isCutoff = r.rank === cutoffData.cutoff_rank;
+            const safeUid = typeof escapeHtml === 'function' ? escapeHtml(r.user_id ? r.user_id.slice(0, 8) + '...' : 'Unknown') : (r.user_id ? r.user_id.slice(0, 8) + '...' : 'Unknown');
+            const safeName = typeof escapeHtml === 'function' ? escapeHtml(r.item_info ? r.item_info.name : '') : (r.item_info ? r.item_info.name : '');
             return `
                 <div class="p-2.5 rounded-lg border ${isCutoff ? 'border-purple-500 bg-purple-500/5' : 'border-ui bg-ui-surface'} flex items-center justify-between gap-3 text-xs">
                     <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="w-6 text-center font-bold text-ui-muted tabular-nums">#${r.rank}</span>
+                        <span class="w-6 text-center font-bold text-ui-muted tabular-nums">#${Number(r.rank) || 0}</span>
                         <div>
-                            <div class="font-semibold truncate">${r.user_id ? r.user_id.slice(0, 8) + '...' : 'Unknown'}</div>
+                            <div class="font-semibold truncate">${safeUid}</div>
                             <div class="text-[11px] text-ui-muted tabular-nums">${formatDmg(r.damage)} dmg</div>
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5">
                         ${isCutoff ? '<span class="px-1.5 py-0.5 rounded bg-purple-500 text-white font-bold text-[10px]">ПОРІГ</span>' : ''}
-                        <span class="px-2 py-0.5 rounded ${badgeClass} text-[11px] font-medium whitespace-nowrap">${r.item_info.name}</span>
+                        <span class="px-2 py-0.5 rounded ${badgeClass} text-[11px] font-medium whitespace-nowrap">${safeName}</span>
                     </div>
                 </div>
             `;

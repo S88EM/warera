@@ -258,12 +258,22 @@ async def _refresh_live_gear_prices(client: Any, opt_result: Dict[str, Any], opt
                 gear_sum += float(slot_item.get("total_price") or 0.0)
 
         if strat.get("build_slots"):
+            from combat_constants import compute_strategy_economics
             ammo_c = float(strat.get("ammo_cost") or 0.0)
             food_c = float(strat.get("food_cost") or 0.0)
             pill_c = float(strat.get("pill_cost") or 0.0)
             new_total = round(gear_sum + ammo_c + food_c + pill_c, 2)
             strat["grand_total"] = new_total
-            strat["grand_total_cost"] = new_total
+            econ = compute_strategy_economics(
+                grand_total_cost=new_total,
+                scrap_recovery_value=float(strat.get("scrap_recovery_value") or 0.0),
+                case_recovery_value=float(strat.get("case_recovery_value") or 0.0),
+                target_damage=float(opt_result.get("target_damage") or strat.get("target_damage") or 0.0),
+            )
+            strat["grand_total_cost"] = econ["grand_total_cost"]
+            strat["net_cost"] = econ["net_cost"]
+            strat["net_profit"] = econ["net_profit"]
+            strat["cost_per_1m"] = econ["cost_per_1m"]
 
     # If a saved build is locked and reachable, compute savings vs cheapest reachable alternative
     # unless the player has already popped a pill and started dealing damage in this session

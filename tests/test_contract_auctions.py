@@ -56,13 +56,13 @@ def test_contracts_keyboard_hidden_for_regular_fighters_and_visible_for_admin(tm
     fighter_cbs = [btn["callback_data"] for row in kb_fighter["inline_keyboard"] for btn in row]
 
     assert "menu_auctions" in admin_cbs
-    assert "menu_auctions" not in officer_cbs
+    assert "menu_auctions" in officer_cbs
     assert "menu_auctions" not in fighter_cbs
 
     officers_kb = build_contract_officers_keyboard(db)
     off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
-    assert any("OfficerUser" in t and "✅" in t for t in off_texts)
-    assert any("FighterUser" in t and "❌" in t for t in off_texts)
+    assert any("OfficerUser" in t and "🟢" in t for t in off_texts)
+    assert any("FighterUser" in t and "⚪️" in t for t in off_texts)
 
 
 @pytest.mark.anyio
@@ -160,7 +160,7 @@ async def test_two_stage_routing_officers_only_for_auctions_and_all_for_contract
     assert worker.contract_scheduler_state == "OFF"
     won_recipients = [c.args[0] for c in send_alert.await_args_list]
     assert won_recipients == ["-100888"]
-    assert "Контракт взято!" in send_alert.await_args_list[0].args[1]
+    assert "КОНТРАКТ ВЗЯТО" in send_alert.await_args_list[0].args[1]
 
 
 @pytest.mark.anyio
@@ -392,9 +392,10 @@ async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
     db.register_user("fighter_x", "FighterX")
     db._subscribers["fighter_x"]["authorized"] = True
 
+    from bot_keyboards import build_auctions_menu_keyboard
     with patch("subscribers_db.config.TELEGRAM_CHAT_IDS", []):
-        kb_off = build_main_keyboard(db, "off_a")
-        kb_fig = build_main_keyboard(db, "fighter_x")
+        kb_off = build_auctions_menu_keyboard(db, "off_a")
+        kb_fig = build_auctions_menu_keyboard(db, "fighter_x")
 
     assert "officer_toggle_alerts" in [b["callback_data"] for row in kb_off["inline_keyboard"] for b in row]
     assert "officer_toggle_alerts" not in [b["callback_data"] for row in kb_fig["inline_keyboard"] for b in row]
@@ -421,8 +422,8 @@ async def test_officer_can_pause_and_resume_own_auction_alerts(tmp_path):
     # Admin officers list shows pause icon for OfficerA
     officers_kb = build_contract_officers_keyboard(db)
     off_texts = [btn["text"] for row in officers_kb["inline_keyboard"] for btn in row]
-    assert any("OfficerA" in t and "⏸" in t for t in off_texts)
-    assert any("OfficerB" in t and "✅" in t for t in off_texts)
+    assert any("OfficerA" in t and "🟡" in t for t in off_texts)
+    assert any("OfficerB" in t and "🟢" in t for t in off_texts)
 
     # Worker sends auction alert only to OfficerB
     analyzer.get_priority_country_orders.return_value = [
@@ -640,7 +641,7 @@ def test_compute_salvo_for_horizon_and_auction_message_formatting():
         round_salvo_dmg=full_bd["total"],
         round_salvo_breakdown=full_bd,
     )
-    assert "Вся битва)" in full_msg
+    assert "<code>Вся битва</code>" in full_msg
     assert "Р#1" not in full_msg
     assert "Залп клану (до 02:00): <code>~13 000 000</code> ✅" in full_msg
     assert "Прямо зараз під бафом (WAR): <code>~1 000 000</code>" in full_msg
@@ -743,7 +744,7 @@ async def test_contract_won_broadcasts_once_per_configured_group(tmp_path):
     group_calls = [c for c in send_alert.await_args_list if str(c.args[0]) == "-100999"]
     assert len(group_calls) == 1
     assert group_calls[0].kwargs.get("message_thread_id") == 42
-    assert "Контракт взято!" in group_calls[0].args[1]
+    assert "КОНТРАКТ ВЗЯТО" in group_calls[0].args[1]
 
 
 @pytest.mark.anyio
@@ -764,7 +765,8 @@ async def test_quiet_hours_blocks_dm_22_to_10_and_allows_daytime_and_groups(tmp_
     assert db.is_in_quiet_hours("q1", datetime(2026, 12, 16, 21, 59)) is False
 
     # Verify send_telegram_alert skips DM during quiet hours but still sends to group chats
-    real_worker = BattleSniperWorker(check_interval=50)
+    with patch("battle_sniper_worker.get_shared_subscribers_db", return_value=db):
+        real_worker = BattleSniperWorker(check_interval=50, dedup_path=str(tmp_path / "q_dedup.json"))
     real_worker.subscribers_db = db
     real_worker._http_client = MagicMock()
     real_worker._http_client.is_closed = False
@@ -778,10 +780,11 @@ async def test_quiet_hours_blocks_dm_22_to_10_and_allows_daytime_and_groups(tmp_
         await real_worker.send_telegram_alert("-10012345", "Group test", "https://app.warera.io")
         assert real_worker._http_client.post.await_count == 1
 
-    # Verify keyboard shows quiet hours button
-    kb = build_main_keyboard(db, "q1")
+    # Verify alerts hub shows quiet hours button
+    from bot_keyboards import build_alerts_hub_keyboard
+    kb = build_alerts_hub_keyboard(db, "q1")
     all_texts = [b["text"] for row in kb["inline_keyboard"] for b in row]
-    assert any("Тихий режим (22–10): 🟢 ВКЛ" in t for t in all_texts)
+    assert any("Тихий 22–10" in t and "🟢" in t for t in all_texts)
 
 
 @pytest.mark.anyio
@@ -827,8 +830,11 @@ async def test_bounty_alerts_follow_country_orders_and_side_to_group_only(tmp_pa
         worker.tick_count = 8
         await worker.run_scheduler_tick()
 
-    assert send_alert.await_count == 1
-    call = send_alert.await_args
+    # Group (-100777) + both users with contract_alerts=True & no manual focus (u1, u2)
+    assert send_alert.await_count == 3
+    group_calls = [c for c in send_alert.await_args_list if str(c.args[0]) == "-100777"]
+    assert len(group_calls) == 1
+    call = group_calls[0]
     assert str(call.args[0]) == "-100777"
     assert call.kwargs.get("message_thread_id") == 15
     assert "🔴/🟡 Наказ" in call.args[1]

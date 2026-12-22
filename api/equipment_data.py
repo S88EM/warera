@@ -112,13 +112,59 @@ def get_item_image_url(item_code: str) -> str:
 
 
 RARITY_CONFIG = {
-    "mythic": {"name": "Міфічний", "emoji": "🔴", "color": "Червоний"},
-    "legendary": {"name": "Легендарний", "emoji": "🟡", "color": "Золотий"},
-    "epic": {"name": "Елітний", "emoji": "🟣", "color": "Фіолетовий"},
-    "rare": {"name": "Поліпшений", "emoji": "🔵", "color": "Синій"},
-    "uncommon": {"name": "Незвичайний", "emoji": "🟢", "color": "Зелений"},
-    "common": {"name": "Звичайний", "emoji": "⚪", "color": "Сірий"},
+    "mythic": {"tier": 6, "name": "Міфічний", "emoji": "🔴", "color": "Червоний", "hex": "#ef4444", "tailwind": "red-500"},
+    "legendary": {"tier": 5, "name": "Легендарний", "emoji": "🟡", "color": "Золотий", "hex": "#f59e0b", "tailwind": "amber-500"},
+    "epic": {"tier": 4, "name": "Елітний", "emoji": "🟣", "color": "Фіолетовий", "hex": "#c084fc", "tailwind": "purple-500"},
+    "rare": {"tier": 3, "name": "Поліпшений", "emoji": "🔵", "color": "Синій", "hex": "#60a5fa", "tailwind": "sky-500"},
+    "uncommon": {"tier": 2, "name": "Незвичайний", "emoji": "🟢", "color": "Зелений", "hex": "#34d399", "tailwind": "emerald-500"},
+    "common": {"tier": 1, "name": "Звичайний", "emoji": "⚪", "color": "Сірий", "hex": "#9ca3af", "tailwind": "slate-400"},
 }
+
+
+_SLOT_PRIMARY_STAT = {
+    "weapon": "attack",
+    "helmet": "criticalDamages",
+    "chest": "armor",
+    "pants": "armor",
+    "boots": "dodge",
+    "gloves": "precision",
+}
+
+
+def detect_equipped_tier(slot: str, primary_val: float, secondary_val: float = 0.0) -> tuple[int, str, str, str]:
+    """Derives (tier, item_code, display_name, rarity) directly from EQUIPMENT_METADATA ranges."""
+    p = float(primary_val or 0.0)
+    s = float(secondary_val or 0.0)
+    if p <= 0 and s <= 0:
+        return 0, ("knife" if slot == "weapon" else f"{slot}1"), "Не одягнено", "common"
+
+    primary_stat = _SLOT_PRIMARY_STAT.get(slot)
+    if not primary_stat:
+        return 0, "", "Не одягнено", "common"
+
+    candidates = [
+        (meta["tier"], code, meta)
+        for code, meta in EQUIPMENT_METADATA.items()
+        if meta.get("type") == slot
+    ]
+    candidates.sort(key=lambda x: x[0], reverse=True)
+
+    for tier, code, meta in candidates:
+        rng = meta.get("ranges", {})
+        p_min = rng.get(primary_stat, [0, 0])[0]
+        if slot == "weapon":
+            c_min = rng.get("criticalChance", [0, 0])[0]
+            if (p >= p_min) or (s >= c_min and c_min > 0):
+                roman = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI"}[tier]
+                short_name = meta["name"].split(" (")[0]
+                return tier, code, f"{short_name} {roman}", meta["rarity"]
+        else:
+            if p >= p_min:
+                return tier, code, meta["name"], meta["rarity"]
+
+    # Fallback to T1 if non-zero but below minimum roll range
+    tier, code, meta = candidates[-1]
+    return tier, code, meta["name"], meta["rarity"]
 
 ITEM_ICONS = {
     # Weapons

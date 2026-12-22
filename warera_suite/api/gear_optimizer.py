@@ -10,7 +10,7 @@ Key improvements over legacy optimizers:
 4. Exact WarEra mechanics:
    - Precision & Crit Chance Stat Overflow (+4 Atk / +4% CritD per 1% over 100%).
    - Graze damage (50% damage on miss).
-   - Non-linear armor/dodge diminishing returns (K = 40).
+   - Non-linear armor/dodge diminishing returns (Armor K = 32, Dodge K = 40).
    - Dodge durability protection (armor sets absorb 100 * (1 + Dodge/40) hits).
    - Food hunger capacity and pill session limits.
    - Scrap recovery (craft/3) and case loot drops subtracted from Net Cost.
@@ -35,14 +35,19 @@ try:
         get_item_image_url,
         get_item_icon,
         RARITY_CONFIG,
+        detect_equipped_tier,
     )
     from combat_constants import (
         FOOD_SPECS,
         AMMO_SPECS,
         SCRAP_RECOVERY_BY_TIER,
         DEFAULT_MARKET_PRICES,
+        DEFAULT_CONSUMABLE_PRICES,
         WEAPON_TIERS,
         TIER_NAMES,
+        PILL_MULT,
+        PILL_DURATION_HOURS,
+        simulate_combat_metrics as _ssot_simulate_combat_metrics,
         MASTERY_SIM_ATK_PER_POINT,
         merge_live_consumables,
         extract_player_combat_profile,
@@ -107,40 +112,28 @@ class GearOptimizer:
         c_arm: float,
         p_arm: float,
         b_ddg: float,
-        pill_mult: float = 1.60,
+        pill_mult: float = PILL_MULT,
     ) -> Tuple[float, float, float, float, float, float]:
-        """Computes (avg_dmg_per_hit, hp_cost_per_hit, hits_per_armor_set, dodge_fraction, armor_reduction, eff_prec_ratio)."""
-        raw_prec = curr_prec + g_prec
-        if raw_prec > 100.0:
-            prec_bonus_atk = (raw_prec - 100.0) * 4.0
-            eff_prec_ratio = 1.0
-        else:
-            prec_bonus_atk = 0.0
-            eff_prec_ratio = max(0.10, raw_prec / 100.0)
-
-        raw_crit_ch = curr_crit_ch + w_crit_ch
-        raw_crit_dmg = curr_crit_dmg + h_crit_dmg
-        if raw_crit_ch > 100.0:
-            crit_bonus_dmg = (raw_crit_ch - 100.0) * 4.0
-            eff_crit_ch_ratio = 1.0
-        else:
-            crit_bonus_dmg = 0.0
-            eff_crit_ch_ratio = max(0.0, raw_crit_ch / 100.0)
-
-        crit_mult_val = (raw_crit_dmg + crit_bonus_dmg) / 100.0
-        sim_atk = (base_atk + w_atk + prec_bonus_atk) * rank_mult * ammo_mult * pill_mult
-        hit_dmg = sim_atk * (1.0 + eff_crit_ch_ratio * crit_mult_val)
-        miss_dmg = sim_atk * 0.5
-        avg_dmg_per_hit = (eff_prec_ratio * hit_dmg + (1.0 - eff_prec_ratio) * miss_dmg) * battle_mult
-
-        total_raw_armor = curr_armor_stat + c_arm + p_arm
-        total_raw_dodge = curr_dodge_stat + b_ddg
-        armor_reduction = (total_raw_armor / (total_raw_armor + 32.0)) if total_raw_armor > 0 else 0.0
-        dodge_fraction = (total_raw_dodge / (total_raw_dodge + 40.0)) if total_raw_dodge > 0 else 0.0
-        hp_cost_per_hit = max(0.50, 10.0 * (1.0 - armor_reduction) * (1.0 - dodge_fraction))
-        hits_per_armor_set = max(100.0, 100.0 * (1.0 + total_raw_dodge / 40.0))
-
-        return avg_dmg_per_hit, hp_cost_per_hit, hits_per_armor_set, dodge_fraction, armor_reduction, eff_prec_ratio
+        """Delegates to combat_constants.simulate_combat_metrics (SSOT)."""
+        return _ssot_simulate_combat_metrics(
+            base_atk=base_atk,
+            curr_prec=curr_prec,
+            curr_crit_ch=curr_crit_ch,
+            curr_crit_dmg=curr_crit_dmg,
+            curr_armor_stat=curr_armor_stat,
+            curr_dodge_stat=curr_dodge_stat,
+            rank_mult=rank_mult,
+            battle_mult=battle_mult,
+            ammo_mult=ammo_mult,
+            w_atk=w_atk,
+            w_crit_ch=w_crit_ch,
+            h_crit_dmg=h_crit_dmg,
+            g_prec=g_prec,
+            c_arm=c_arm,
+            p_arm=p_arm,
+            b_ddg=b_ddg,
+            pill_mult=pill_mult,
+        )
 
     def optimize_set_for_target(
         self,
@@ -773,26 +766,17 @@ class GearOptimizer:
         eval_foods = [selected_food] if selected_food in FOOD_SPECS else ["cookedFish", "steak", "bread"]
         eval_ammos = [selected_ammo] if selected_ammo in AMMO_SPECS else ["lightAmmo", "ammo", "heavyAmmo"]
 
-        # Infer display slots from equipped stats
+        # Infer display slots from equipped stats using EQUIPMENT_METADATA ranges (SSOT)
         has_weapon = w_atk > 0
-        if w_crit_ch >= 45 or w_atk >= 240:
-            w_tier, w_code, w_name, w_rarity = 6, "jet", "Винищувач VI", "mythic"
-        elif w_crit_ch >= 25 or w_atk >= 165:
-            w_tier, w_code, w_name, w_rarity = 5, "tank", "Танк V", "legendary"
-        elif w_crit_ch >= 15 or w_atk >= 95:
-            w_tier, w_code, w_name, w_rarity = 4, "sniper", "Снайперка IV", "epic"
-        elif w_crit_ch >= 10 or w_atk >= 65:
-            w_tier, w_code, w_name, w_rarity = 3, "rifle", "Гвинтівка III", "rare"
-        elif has_weapon:
-            w_tier, w_code, w_name, w_rarity = 2, "gun", "Пістолет II", "uncommon"
-        else:
+        w_tier, w_code, w_name, w_rarity = detect_equipped_tier("weapon", w_atk, w_crit_ch)
+        if not has_weapon:
             w_tier, w_code, w_name, w_rarity = 0, "knife", "Зброю не одягнено", "common"
 
-        h_tier = 6 if h_crit_dmg >= 130 else (5 if h_crit_dmg >= 90 else (4 if h_crit_dmg >= 60 else (3 if h_crit_dmg > 0 else 0)))
-        g_tier = 6 if g_prec >= 45 else (5 if g_prec >= 30 else (4 if g_prec >= 20 else (3 if g_prec > 0 else 0)))
-        c_tier = 6 if c_arm >= 55 else (5 if c_arm >= 35 else (4 if c_arm >= 20 else (3 if c_arm > 0 else 0)))
-        p_tier = c_tier
-        b_tier = 6 if b_ddg >= 45 else (5 if b_ddg >= 30 else (4 if b_ddg >= 20 else (3 if b_ddg > 0 else 0)))
+        h_tier, _, _, _ = detect_equipped_tier("helmet", h_crit_dmg)
+        g_tier, _, _, _ = detect_equipped_tier("gloves", g_prec)
+        c_tier, _, _, _ = detect_equipped_tier("chest", c_arm)
+        p_tier, _, _, _ = detect_equipped_tier("pants", p_arm)
+        b_tier, _, _, _ = detect_equipped_tier("boots", b_ddg)
 
         rarity_by_tier = {6: "mythic", 5: "legendary", 4: "epic", 3: "rare", 2: "uncommon", 0: "common"}
         roman_by_tier = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI"}
@@ -1561,26 +1545,32 @@ class GearOptimizer:
             p_arm = self._roll_stat(EQUIPMENT_METADATA.get(p_code, {}).get("ranges", {}).get("armor", [10, 15]), roll_q)
             b_ddg = self._roll_stat(EQUIPMENT_METADATA.get(b_code, {}).get("ranges", {}).get("dodge", [10, 15]), roll_q)
             ammo_mult = 1.0 + (ammo_spec["bonus_pct"] / 100.0)
-            sim_dmg, sim_hp, _, dodge_frac, arm_red, eff_prec_ratio = self._simulate_combat_metrics(
+            sim_dmg, sim_hp, sim_hits_per_armor, dodge_frac, arm_red, eff_prec_ratio = self._simulate_combat_metrics(
                 combat_ctx["base_atk"], combat_ctx["curr_prec"], combat_ctx["curr_crit_ch"],
                 combat_ctx["curr_crit_dmg"], combat_ctx["curr_armor_stat"], combat_ctx["curr_dodge_stat"],
                 combat_ctx["rank_mult"], combat_ctx["battle_mult"], ammo_mult,
                 w_atk, w_crit, h_cd, g_prc, c_arm, p_arm, b_ddg,
             )
+            unrounded_avg_dmg = sim_dmg
+            unrounded_hp_cost = sim_hp
+            hits_per_armor_set = sim_hits_per_armor
             avg_dmg_per_hit = round(sim_dmg, 1)
             hp_cost_per_hit = round(sim_hp, 2)
             eff_dodge = round(dodge_frac * 100.0, 1)
             eff_armor = round(arm_red * 100.0, 1)
         else:
-            avg_dmg_per_hit = float(saved_build.get("avg_dmg_per_hit") or sol_meta.get("avg_dmg_per_hit") or 7000.0)
-            hp_cost_per_hit = float(saved_build.get("hp_cost_per_hit") or sol_meta.get("hp_cost_per_hit") or 35.0)
+            unrounded_avg_dmg = float(saved_build.get("avg_dmg_per_hit") or sol_meta.get("avg_dmg_per_hit") or 7000.0)
+            unrounded_hp_cost = float(saved_build.get("hp_cost_per_hit") or sol_meta.get("hp_cost_per_hit") or 35.0)
+            avg_dmg_per_hit = unrounded_avg_dmg
+            hp_cost_per_hit = unrounded_hp_cost
             eff_dodge = float(saved_build.get("eff_dodge") or sol_meta.get("eff_dodge_pct") or 50.0)
             eff_armor = float(saved_build.get("eff_armor") or sol_meta.get("eff_armor_pct") or 30.0)
             eff_prec_ratio = float(saved_build.get("eff_precision") or sol_meta.get("eff_prec_ratio") or 1.0)
+            hits_per_armor_set = 100.0 / max(0.05, 1.0 - (eff_dodge / 100.0))
 
-        # Hits needed for remaining deficit
+        # Hits needed for remaining deficit (computed from unrounded values for parity with fresh builds)
         if deficit_damage > 0:
-            actual_hits = math.ceil(deficit_damage / max(1.0, avg_dmg_per_hit))
+            actual_hits = math.ceil(deficit_damage / max(1.0, unrounded_avg_dmg))
         else:
             actual_hits = 0
 
@@ -1588,13 +1578,12 @@ class GearOptimizer:
         ammo_cost = round(ammo_bullets_needed * ammo_unit_price, 2)
 
         hp_per_food_unit = food_spec["hp_pct"] * health_max
-        total_hp_spent = actual_hits * hp_cost_per_hit
+        total_hp_spent = actual_hits * unrounded_hp_cost
         food_hp_needed = max(0.0, total_hp_spent - natural_hp_pool)
         food_units_needed = math.ceil(food_hp_needed / hp_per_food_unit) if hp_per_food_unit > 0 else 0
         food_cost = round(food_units_needed * food_unit_price, 2)
 
         weapons_needed = math.ceil(actual_hits / 100.0) if actual_hits > 0 else (1 if deficit_damage > 0 else 0)
-        hits_per_armor_set = 100.0 / max(0.05, 1.0 - (eff_dodge / 100.0))
         armor_sets_needed = math.ceil(actual_hits / hits_per_armor_set) if actual_hits > 0 else (1 if deficit_damage > 0 else 0)
 
         # Clone and update build_slots

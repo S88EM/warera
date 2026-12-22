@@ -29,18 +29,15 @@ def _parse_iso_utc(raw: Optional[str]) -> Optional[datetime]:
 
 
 def _extract_pill_status(user_obj: Dict[str, Any], now_utc: datetime) -> Tuple[str, str]:
+    from combat_constants import classify_pill_status
     buffs = user_obj.get("buffs") or {}
-    buff_codes = buffs.get("buffCodes") or []
-    debuff_codes = buffs.get("debuffCodes") or []
-    buff_end = _parse_iso_utc(buffs.get("buffEndAt"))
-    debuff_end = _parse_iso_utc(buffs.get("debuffEndAt"))
-
-    if "cocain" in buff_codes or (buff_end and buff_end > now_utc and "cocain" not in debuff_codes):
+    status, buff_end, debuff_end = classify_pill_status(buffs, now_utc)
+    if status == "ACTIVE":
         if buff_end and buff_end > now_utc:
             rem_h = (buff_end - now_utc).total_seconds() / 3600.0
             return "ACTIVE", f"💊 Активна ({rem_h:.1f}г)"
         return "ACTIVE", "💊 Активна"
-    if "cocain" in debuff_codes or (debuff_end and debuff_end > now_utc):
+    if status == "COOLDOWN":
         if debuff_end and debuff_end > now_utc:
             rem_h = (debuff_end - now_utc).total_seconds() / 3600.0
             return "COOLDOWN", f"⏳ Дебаф ({rem_h:.1f}г)"
