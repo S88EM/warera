@@ -320,3 +320,77 @@ class DonationDB:
         ]
         aggregated.sort(key=lambda item: (-item["total"], item["username"].lower()))
         return aggregated
+
+    def aggregate_donations_by_users(
+        self,
+        country_id: str,
+        user_ids: List[str],
+        start_utc: Optional[datetime] = None,
+        end_utc: Optional[datetime] = None,
+        roster: Optional[Dict[str, str]] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Aggregates exact Decimal country donation totals filtered by a list of `user_id`s.
+        - Does NOT filter by `mu_id`, enabling lookup for any clan's current roster.
+        - Preserves all stored records including synthetic `don_*` delta rows (no valid donations dropped).
+        - If `start_utc`/`end_utc` are omitted, aggregates all-time records.
+        - If `roster` is provided, includes non-donating clan members with `total = Decimal("0")`.
+        """
+        unique_ids = list({str(uid).strip() for uid in user_ids if str(uid).strip()})
+        totals: Dict[str, Decimal] = {}
+        names: Dict[str, str] = {}
+
+        if unique_ids:
+            # Chunk IN-clause parameters to stay well below SQLite's bind variable limit (999)
+            chunk_size = 500
+            with closing(self._get_conn()) as conn:
+                for i in range(0, len(unique_ids), chunk_size):
+                    chunk = unique_ids[i : i + chunk_size]
+                    placeholders = ",".join("?" for _ in chunk)
+                    query = f"""
+                        SELECT user_id, username_snapshot, amount, donated_at_utc
+                        FROM country_donations
+                        WHERE country_id = ?
+                          AND user_id IN ({placeholders})
+                    """
+                    params: List[Any] = [str(country_id), *chunk]
+                    if start_utc is not None:
+                        query += " AND donated_at_utc >= ?"
+                        params.append(self._to_utc_iso(start_utc))
+                    if end_utc is not None:
+                        query += " AND donated_at_utc <= ?"
+                        params.append(self._to_utc_iso(end_utc))
+                    query += " ORDER BY donated_at_utc ASC"
+
+                    for row in conn.execute(query, params).fetchall():
+                        uid = row["user_id"]
+                        totals[uid] = totals.get(uid, Decimal("0")) + Decimal(row["amount"])
+                        if row["username_snapshot"]:
+                            names[uid] = row["username_snapshot"]
+                        elif uid not in names:
+                            names[uid] = uid
+
+        if roster:
+            for uid, uname in roster.items():
+                if uid not in totals:
+                    totals[uid] = Decimal("0")
+                if uname:
+                    names[uid] = uname
+                elif uid not in names:
+                    names[uid] = uid
+
+        has_any_positive = any(t > 0 for t in totals.values())
+        if not has_any_positive and not roster:
+            return []
+
+        aggregated = [
+            {
+                "user_id": uid,
+                "username": names.get(uid, uid),
+                "total": total,
+            }
+            for uid, total in totals.items()
+            if total > 0 or (roster is not None and uid in roster)
+        ]
+        aggregated.sort(key=lambda item: (-item["total"], item["username"].lower()))
+        return aggregated

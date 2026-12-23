@@ -63,6 +63,40 @@ def format_weekly_report(
     return f"{header}\n{block}\nВсього: <code>{format_gold_amount(grand_total)}</code>"
 
 
+def format_clan_report(
+    clan_name: str,
+    clan_tag: str,
+    period: str,
+    rows: List[Dict[str, Any]],
+    report_date: date | None = None,
+    week_start: date | None = None,
+    week_end: date | None = None,
+) -> str:
+    """Formats a clan-filtered country donation report (today / week / all-time)."""
+    safe_name = escape_html(clan_name or "Клан")
+    safe_tag = escape_html(clan_tag.strip()) if clan_tag and clan_tag.strip() else ""
+    title_label = f"[{safe_tag}] {safe_name}" if safe_tag else safe_name
+
+    if period == "today" and report_date is not None:
+        header = f"🔍 <b>ДОНАТИ КЛАНУ • {title_label} • {report_date.strftime('%d.%m.%y')}</b>"
+        empty_msg = "⚪️ Донатів у країну за день не зафіксовано."
+    elif period == "week" and week_start is not None and week_end is not None:
+        header = (
+            f"🔍 <b>ДОНАТИ КЛАНУ • {title_label} • "
+            f"{week_start.strftime('%d.%m.%y')} – {week_end.strftime('%d.%m.%y')}</b>"
+        )
+        empty_msg = "⚪️ Донатів у країну за тиждень не зафіксовано."
+    else:
+        header = f"🔍 <b>ДОНАТИ КЛАНУ • {title_label} • УВЕСЬ ЧАС</b>"
+        empty_msg = "⚪️ Донатів у країну не зафіксовано."
+
+    if not rows:
+        return f"{header}\n<blockquote>{empty_msg}</blockquote>"
+
+    block, grand_total = _build_rows_block(rows)
+    return f"{header}\n{block}\nВсього: <code>{format_gold_amount(grand_total)}</code>"
+
+
 def split_telegram_message(text: str, max_len: int = 4096) -> List[str]:
     """Splits an HTML Telegram message cleanly on newline boundaries under `max_len`."""
     return _html_split_telegram_message(text, max_len=max_len, parse_mode="HTML")

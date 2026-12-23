@@ -479,6 +479,19 @@ class WarEraClient:
     async def get_military_unit(self, mu_id: str) -> Optional[Dict[str, Any]]:
         return await self.call_trpc("mu.getById", {"muId": mu_id})
 
+    async def search_military_units(self, query: str) -> List[Dict[str, Any]]:
+        """Searches military units (clans) by name or tag via `mu.getManyPaginated`."""
+        clean = (query or "").strip()
+        if not clean:
+            return []
+        data = await self.call_trpc("mu.getManyPaginated", {"search": clean})
+        if isinstance(data, dict):
+            items = data.get("items")
+            return [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+        if isinstance(data, list):
+            return [x for x in data if isinstance(x, dict)]
+        return []
+
     async def get_military_unit_members(self, mu_id: str) -> List[Dict[str, Any]]:
         data = await self.call_trpc("militaryUnit.getMilitaryUnitMembers", {"militaryUnitId": mu_id})
         return data if isinstance(data, list) else []

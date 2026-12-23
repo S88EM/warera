@@ -84,11 +84,51 @@ def build_donations_menu_keyboard(subscribers_db: Any, chat_id: Optional[str] = 
             {"text": "📅 За сьогодні", "callback_data": "donations_today"},
             {"text": "📊 За тиждень", "callback_data": "donations_week"},
         ],
+        [
+            {"text": "🔍 Пошук по клану", "callback_data": "donations_clan_search"},
+        ],
     ]
     if is_off:
         rows.append([{"text": "🔄 Синхронізувати", "callback_data": "donations_sync"}])
     rows.append(_nav_row("menu_main", "menu_donations"))
     return {"inline_keyboard": rows}
+
+
+def build_clan_search_results_keyboard(clans: List[Dict[str, Any]]) -> dict:
+    rows = []
+    for c in clans[:8]:
+        mu_id = str(c.get("mu_id") or "").strip()
+        if not mu_id:
+            continue
+        name = str(c.get("name") or mu_id).strip()
+        tag = str(c.get("tag") or "").strip()
+        cnt = c.get("members_count")
+        prefix = f"[{tag}] " if tag else ""
+        suffix = f" ({cnt})" if cnt else ""
+        label = f"{prefix}{name}{suffix}"[:40]
+        rows.append([{"text": label, "callback_data": f"clan_don_sel_{mu_id}"}])
+    rows.append([{"text": "🔍 Новий пошук", "callback_data": "donations_clan_search"}])
+    rows.append(_nav_row("menu_donations", "donations_clan_search"))
+    return {"inline_keyboard": rows}
+
+
+def build_clan_report_keyboard(mu_id: str, active_period: str = "today") -> dict:
+    def _lbl(period: str, title: str) -> str:
+        return f"• {title}" if active_period == period else title
+
+    return {
+        "inline_keyboard": [
+            [
+                {"text": _lbl("today", "📅 День"), "callback_data": f"clan_don_p_{mu_id}_today"},
+                {"text": _lbl("week", "📊 Тиждень"), "callback_data": f"clan_don_p_{mu_id}_week"},
+                {"text": _lbl("all", "📈 Весь час"), "callback_data": f"clan_don_p_{mu_id}_all"},
+            ],
+            [
+                {"text": "🔍 Інший клан", "callback_data": "donations_clan_search"},
+            ],
+            _nav_row("menu_donations", f"clan_don_p_{mu_id}_{active_period}"),
+        ]
+    }
 
 
 def _short_dmg_btn(val: int) -> str:

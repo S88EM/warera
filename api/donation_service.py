@@ -28,6 +28,7 @@ from donation_adapter import (
 )
 from donation_db import DonationDB
 from donation_formatter import (
+    format_clan_report,
     format_daily_report,
     format_weekly_report,
     split_telegram_message,
@@ -128,6 +129,11 @@ class DonationMonitorService:
         self._last_pre_sync_date: Optional[date] = None
         self._sync_lock: Optional[asyncio.Lock] = None
         self._sync_lock_loop: Optional[asyncio.AbstractEventLoop] = None
+        # TTL caches (20 min) for clan search, clan rosters, and user_id -> mu_id mapping
+        self.clan_cache_ttl_seconds: int = 1200
+        self._clan_search_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+        self._clan_roster_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._user_mu_cache: Dict[str, Tuple[float, str]] = {}
 
     def _get_sync_lock(self) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
@@ -572,6 +578,180 @@ class DonationMonitorService:
             roster=self._roster or None,
         )
         return format_weekly_report(week_start, week_end, rows)
+
+    async def search_clans(self, query: str) -> List[Dict[str, Any]]:
+        """
+        Case-insensitive search for military units (clans) by name or tag.
+        Cached in memory for `clan_cache_ttl_seconds` (20 min) to avoid HTTP 429 rate limits.
+        """
+        clean_q = (query or "").strip()
+        if not clean_q:
+            return []
+        q_lower = clean_q.lower()
+        now = time.time()
+
+        cached = self._clan_search_cache.get(q_lower)
+        if cached and (now - cached[0]) < self.clan_cache_ttl_seconds:
+            return cached[1]
+
+        try:
+            raw_items = await self.client.search_military_units(clean_q)
+        except Exception as e:
+            logger.warning("Clan search failed for '%s': %s", clean_q, e)
+            return cached[1] if cached else []
+
+        results: List[Dict[str, Any]] = []
+        seen_ids: Set[str] = set()
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            cid = _extract_id(item.get("_id") or item.get("id") or item.get("muId"))
+            if not cid or cid in seen_ids:
+                continue
+            name = str(item.get("name") or "").strip()
+            tag = str(item.get("tag") or item.get("shortName") or item.get("code") or item.get("abbreviation") or "").strip()
+            if not name and not tag:
+                continue
+            # Match case-insensitively on name or tag (if server returned broader results)
+            name_l = name.lower()
+            tag_l = tag.lower()
+            if q_lower not in name_l and q_lower not in tag_l:
+                continue
+            seen_ids.add(cid)
+            members_raw = item.get("members")
+            members_count = len(members_raw) if isinstance(members_raw, list) else int(item.get("memberCount") or item.get("membersCount") or 0)
+            results.append({
+                "mu_id": cid,
+                "name": name or tag,
+                "tag": tag,
+                "members_count": members_count,
+            })
+
+        def _rank(entry: Dict[str, Any]) -> Tuple[int, str]:
+            nl = entry["name"].lower()
+            tl = entry["tag"].lower()
+            if tl == q_lower or nl == q_lower:
+                return (0, nl)
+            if tl.startswith(q_lower) or nl.startswith(q_lower):
+                return (1, nl)
+            return (2, nl)
+
+        results.sort(key=_rank)
+        self._clan_search_cache[q_lower] = (now, results)
+        return results
+
+    async def resolve_clan_roster(self, mu_id: str, force: bool = False) -> Optional[Dict[str, Any]]:
+        """
+        Resolves clan metadata and current member `{user_id: username}` roster via `mu.getById`.
+        Caches both `mu_id -> roster` and `user_id -> mu_id` for 20 min (`clan_cache_ttl_seconds`).
+        """
+        clean_id = (mu_id or "").strip()
+        if not clean_id:
+            return None
+        now = time.time()
+
+        cached = self._clan_roster_cache.get(clean_id)
+        if not force and cached and (now - cached[0]) < self.clan_cache_ttl_seconds:
+            return cached[1]
+
+        try:
+            mu = await self.client.get_military_unit(clean_id)
+        except Exception as e:
+            logger.warning("Failed to resolve clan roster (%s): %s", clean_id, e)
+            return cached[1] if cached else None
+
+        if not isinstance(mu, dict):
+            return cached[1] if cached else None
+
+        clan_name = str(mu.get("name") or "").strip() or clean_id
+        clan_tag = str(mu.get("tag") or mu.get("shortName") or mu.get("code") or mu.get("abbreviation") or "").strip()
+
+        raw_members = list(mu.get("members") or [])
+        for role_key in ("owner", "commander", "leader"):
+            rv = mu.get(role_key)
+            if rv:
+                raw_members.append(rv)
+        for list_key in ("officers", "roles"):
+            lv = mu.get(list_key)
+            if isinstance(lv, list):
+                raw_members.extend(lv)
+
+        roster: Dict[str, str] = {}
+        for entry in raw_members:
+            if isinstance(entry, str) and entry.strip():
+                uid = entry.strip()
+                uname = await self.client.get_user_name(uid, fallback=uid)
+                roster[uid] = uname
+            elif isinstance(entry, dict):
+                uid = _extract_id(entry.get("_id") or entry.get("user") or entry.get("userId") or entry.get("id"))
+                if uid:
+                    uname = entry.get("username") or entry.get("name")
+                    if not isinstance(uname, str) or not uname.strip():
+                        uname = await self.client.get_user_name(uid, fallback=uid)
+                    roster[uid] = uname.strip()
+
+        for uid in roster:
+            self._user_mu_cache[uid] = (now, clean_id)
+
+        resolved = {
+            "mu_id": clean_id,
+            "name": clan_name,
+            "tag": clan_tag,
+            "roster": roster,
+        }
+        self._clan_roster_cache[clean_id] = (now, resolved)
+        return resolved
+
+    def get_cached_user_mu(self, user_id: str) -> Optional[str]:
+        """Returns cached `mu_id` for `user_id` if within TTL, else `None`."""
+        entry = self._user_mu_cache.get(str(user_id).strip())
+        if not entry:
+            return None
+        if (time.time() - entry[0]) >= self.clan_cache_ttl_seconds:
+            return None
+        return entry[1]
+
+    def build_clan_report(
+        self,
+        clan_info: Dict[str, Any],
+        period: str = "today",
+        local_date: Optional[date] = None,
+    ) -> str:
+        """Builds a Ukrainian HTML donation report for a resolved clan (today / week / all)."""
+        tz = _resolve_timezone(self.timezone_name)
+        target_date = local_date or datetime.now(tz).date()
+        roster: Dict[str, str] = clan_info.get("roster") or {}
+        clan_name = str(clan_info.get("name") or clan_info.get("mu_id") or "Клан")
+        clan_tag = str(clan_info.get("tag") or "")
+
+        week_start: Optional[date] = None
+        week_end: Optional[date] = None
+        start_utc: Optional[datetime] = None
+        end_utc: Optional[datetime] = None
+
+        if period == "today":
+            start_utc, end_utc = get_local_day_bounds(target_date, self.timezone_name)
+        elif period == "week":
+            week_start, week_end, start_utc, end_utc = get_local_week_bounds(target_date, self.timezone_name)
+        else:
+            period = "all"
+
+        rows = self.db.aggregate_donations_by_users(
+            country_id=self.country_id,
+            user_ids=list(roster.keys()),
+            start_utc=start_utc,
+            end_utc=end_utc,
+            roster=roster or None,
+        )
+        return format_clan_report(
+            clan_name=clan_name,
+            clan_tag=clan_tag,
+            period=period,
+            rows=rows,
+            report_date=target_date if period == "today" else None,
+            week_start=week_start,
+            week_end=week_end,
+        )
 
     async def send_telegram_report(
         self,

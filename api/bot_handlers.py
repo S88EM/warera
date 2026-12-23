@@ -15,6 +15,8 @@ from bot_keyboards import (
     build_main_keyboard,
     build_alerts_hub_keyboard,
     build_donations_menu_keyboard,
+    build_clan_search_results_keyboard,
+    build_clan_report_keyboard,
     build_sniper_menu_keyboard,
     build_sniper_minutes_keyboard,
     build_tier_threshold_keyboard,
@@ -643,12 +645,79 @@ async def handle_callback_query(bot: Any, cb: dict):
             {"text": "📅 Сьогодні", "callback_data": "donations_today"},
             {"text": "📊 Тиждень", "callback_data": "donations_week"},
         ])
+        kb_rows.append([{"text": "🔍 Пошук по клану", "callback_data": "donations_clan_search"}])
         kb_rows.append([{"text": "🏠 Меню", "callback_data": "menu_main"}])
         reply_markup = {"inline_keyboard": kb_rows}
         if msg_id:
             await bot.edit_message(chat_id, msg_id, txt, reply_markup=reply_markup)
         else:
             await bot.send_message(chat_id, txt, reply_markup=reply_markup)
+        return
+
+    elif data == "donations_clan_search":
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.answer_callback(cb_id, "⚠️ DONATION_COUNTRY_ID не налаштовано", show_alert=True)
+            return
+        if not hasattr(bot, "_pending_input"):
+            bot._pending_input = {}
+        bot._pending_input[chat_id] = "awaiting_clan_donation_search"
+        await bot.answer_callback(cb_id, "Введіть назву або тег клану")
+        await bot.send_message(
+            chat_id,
+            "🔍 <b>Пошук донатів по клану</b>\n"
+            "<blockquote>Введіть назву або тег клану (MU) для перевірки донатів його учасників у казну країни.</blockquote>",
+        )
+        return
+
+    elif data.startswith("clan_don_sel_"):
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.answer_callback(cb_id, "⚠️ DONATION_COUNTRY_ID не налаштовано", show_alert=True)
+            return
+        mu_id = data.replace("clan_don_sel_", "", 1).strip()
+        await bot.answer_callback(cb_id, "🔍 Завантажую склад клану...")
+        clan_info = await svc.resolve_clan_roster(mu_id)
+        if not clan_info:
+            err_txt = "⚠️ Не вдалося отримати склад обраного клану. Спробуйте ще раз пізніше."
+            if msg_id:
+                await bot.edit_message(chat_id, msg_id, err_txt, build_donations_menu_keyboard(bot.subscribers_db, chat_id))
+            else:
+                await bot.send_message(chat_id, err_txt, build_donations_menu_keyboard(bot.subscribers_db, chat_id))
+            return
+        txt = svc.build_clan_report(clan_info, period="today")
+        kb = build_clan_report_keyboard(mu_id, active_period="today")
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, txt, reply_markup=kb)
+        else:
+            await bot.send_message(chat_id, txt, reply_markup=kb)
+        return
+
+    elif data.startswith("clan_don_p_"):
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.answer_callback(cb_id, "⚠️ DONATION_COUNTRY_ID не налаштовано", show_alert=True)
+            return
+        rest = data.replace("clan_don_p_", "", 1)
+        parts = rest.rsplit("_", 1)
+        if len(parts) != 2 or parts[1] not in ("today", "week", "all"):
+            await bot.answer_callback(cb_id, "❌ Некоректний період")
+            return
+        mu_id, period = parts[0].strip(), parts[1]
+        await bot.answer_callback(cb_id, "🔄 Оновлюю звіт...")
+        clan_info = await svc.resolve_clan_roster(mu_id)
+        if not clan_info:
+            await bot.send_message(chat_id, "⚠️ Не вдалося отримати склад обраного клану.")
+            return
+        txt = svc.build_clan_report(clan_info, period=period)
+        kb = build_clan_report_keyboard(mu_id, active_period=period)
+        if msg_id:
+            await bot.edit_message(chat_id, msg_id, txt, reply_markup=kb)
+        else:
+            await bot.send_message(chat_id, txt, reply_markup=kb)
         return
 
     elif data == "menu_bounty_focus_select":
@@ -926,6 +995,47 @@ async def handle_text_message(bot: Any, msg: dict):
 
     elif first_word in ("/status", "/стан") or clean_cmd in ("status", "стан", "статус"):
         await bot.send_message(chat_id, build_panel_text(bot.subscribers_db, chat_id), build_main_keyboard(bot.subscribers_db, chat_id))
+
+    elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_clan_donation_search" and not text.startswith("/"):
+        bot._pending_input.pop(chat_id, None)
+        query = text.strip()
+        from donation_service import get_donation_monitor_service
+        svc = get_donation_monitor_service()
+        if not svc.country_id:
+            await bot.send_message(chat_id, "⚠️ <code>DONATION_COUNTRY_ID</code> не налаштовано.")
+            return
+        matches = await svc.search_clans(query)
+        if not matches:
+            await bot.send_message(
+                chat_id,
+                f"⚪️ Кланів за запитом <code>{escape_html(query)}</code> не знайдено.",
+                reply_markup={"inline_keyboard": [
+                    [{"text": "🔍 Спробувати ще раз", "callback_data": "donations_clan_search"}],
+                    [{"text": "⬅️ Назад", "callback_data": "menu_donations"}],
+                ]},
+            )
+            return
+        if len(matches) == 1:
+            mu_id = matches[0]["mu_id"]
+            clan_info = await svc.resolve_clan_roster(mu_id)
+            if not clan_info:
+                await bot.send_message(
+                    chat_id,
+                    "⚠️ Не вдалося отримати склад клану. Спробуйте ще раз пізніше.",
+                    reply_markup=build_donations_menu_keyboard(bot.subscribers_db, chat_id),
+                )
+                return
+            txt = svc.build_clan_report(clan_info, period="today")
+            await bot.send_message(chat_id, txt, reply_markup=build_clan_report_keyboard(mu_id, active_period="today"))
+            return
+        kb = build_clan_search_results_keyboard(matches)
+        await bot.send_message(
+            chat_id,
+            f"🔍 <b>Знайдено клани за запитом</b> <code>{escape_html(query)}</code>\n"
+            "<blockquote>Оберіть потрібний клан зі списку нижче:</blockquote>",
+            reply_markup=kb,
+        )
+        return
 
     elif hasattr(bot, "_pending_input") and bot._pending_input.get(chat_id) == "awaiting_pill_fighter" and not text.startswith("/"):
         bot._pending_input.pop(chat_id, None)

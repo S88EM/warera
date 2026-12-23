@@ -580,3 +580,128 @@ async def test_mandatory_sync_before_render_order_non_officer_concurrency_and_fa
         report_text_2 = await bot_handlers._sync_and_build_donation_report(svc, "today")
         assert "40g" in report_text_2
         assert "80g" not in report_text_2
+
+
+def test_aggregate_donations_by_users_preserves_synthetic_and_all_time(tmp_path):
+    """Filters by user_ids across different mu_ids, keeps synthetic don_* rows, supports all-time."""
+    db = DonationDB(db_path=tmp_path / "donations_clan.db")
+    db.insert_donations([
+        _make_record("tx_real_1", "u_a", "Alice", "100", datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc), mu_id="mu_old"),
+        _make_record("don_doc1_150", "u_a", "Alice", "50", datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc), mu_id="mu_1"),
+        _make_record("tx_other", "u_other", "Bob", "999", datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc), mu_id="mu_1"),
+    ])
+
+    # All-time for [u_a, u_zero] includes real + synthetic don_* rows and excludes u_other
+    rows_all = db.aggregate_donations_by_users(
+        country_id="c_ua",
+        user_ids=["u_a", "u_zero"],
+        start_utc=None,
+        end_utc=None,
+        roster={"u_a": "Alice", "u_zero": "ZeroMember"},
+    )
+    assert [(r["user_id"], r["total"]) for r in rows_all] == [
+        ("u_a", Decimal("150")),
+        ("u_zero", Decimal("0")),
+    ]
+
+    # Daily filter for Dec 22 only picks up synthetic 50g (must NOT be dropped)
+    d_start, d_end = get_local_day_bounds(date(2026, 12, 22), "Europe/Kyiv")
+    rows_day = db.aggregate_donations_by_users(
+        country_id="c_ua",
+        user_ids=["u_a"],
+        start_utc=d_start,
+        end_utc=d_end,
+    )
+    assert [(r["user_id"], r["total"]) for r in rows_day] == [("u_a", Decimal("50"))]
+
+
+@pytest.mark.anyio
+async def test_clan_search_roster_cache_and_telegram_flow(tmp_path):
+    """Verifies case-insensitive search, 20-min TTL caching, multi/single match UI, and period toggles."""
+    import bot_handlers
+    from subscribers_db import SubscribersDB
+
+    db = DonationDB(db_path=tmp_path / "donations_flow.db")
+    db.insert_donations([
+        _make_record("tx_old", "u1", "Alpha", "100", datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc), mu_id="mu_alpha"),
+        _make_record("don_1_125", "u1", "Alpha", "25", datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc), mu_id="mu_alpha"),
+    ])
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.search_military_units = AsyncMock(return_value=[
+        {"_id": "mu_alpha", "name": "Ukrainian Wolves", "tag": "UAW", "members": ["u1", "u2"]},
+        {"_id": "mu_beta", "name": "Ukrainian Bears", "tag": "UAB", "members": ["u3"]},
+    ])
+    client.get_military_unit = AsyncMock(return_value={
+        "_id": "mu_alpha", "name": "Ukrainian Wolves", "tag": "UAW", "members": ["u1", "u2"],
+    })
+    client.get_user_name = AsyncMock(side_effect=lambda uid, fallback="": {"u1": "Alpha", "u2": "Beta"}.get(uid, fallback))
+
+    svc = DonationMonitorService(db=db, client=client)
+
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"):
+        # Search hits API once; repeated search with different case hits TTL cache
+        res1 = await svc.search_clans("uaw")
+        res2 = await svc.search_clans("UAW")
+        assert len(res1) == 1 and res1[0]["mu_id"] == "mu_alpha"
+        assert res1 == res2
+        assert client.search_military_units.await_count == 1
+
+        # Roster resolution caches mu_id -> roster and user_id -> mu_id
+        info1 = await svc.resolve_clan_roster("mu_alpha")
+        info2 = await svc.resolve_clan_roster("mu_alpha")
+        assert info1 == info2
+        assert svc.get_cached_user_mu("u1") == "mu_alpha"
+        assert client.get_military_unit.await_count == 1
+
+        # Telegram bot flow: button -> FSM -> multi-match -> select -> toggle period
+        subs = SubscribersDB(storage_path=str(tmp_path / "subs.json"))
+        subs.register_user("u_reg", "Regular")
+        subs._subscribers["u_reg"]["authorized"] = True
+        subs.save()
+
+        bot = MagicMock()
+        bot.subscribers_db = subs
+        bot._pending_input = {}
+        bot._is_admin = MagicMock(return_value=False)
+        bot.answer_callback = AsyncMock()
+        bot.edit_message = AsyncMock()
+        bot.send_message = AsyncMock()
+
+        with patch("donation_service.get_donation_monitor_service", return_value=svc):
+            await bot_handlers.handle_callback_query(bot, {
+                "id": "cb_s", "data": "donations_clan_search",
+                "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+            })
+            assert bot._pending_input["u_reg"] == "awaiting_clan_donation_search"
+
+            # Multi-match shows selection buttons
+            await bot_handlers.handle_text_message(bot, {
+                "text": "ukrainian", "from": {"id": 1}, "chat": {"id": "u_reg"},
+            })
+            assert "u_reg" not in bot._pending_input
+            sent_kb = bot.send_message.await_args.kwargs["reply_markup"]
+            flat_cbs = [btn["callback_data"] for row in sent_kb["inline_keyboard"] for btn in row]
+            assert "clan_don_sel_mu_alpha" in flat_cbs
+            assert "clan_don_sel_mu_beta" in flat_cbs
+
+            # Selecting clan renders report with period toggles
+            await bot_handlers.handle_callback_query(bot, {
+                "id": "cb_sel", "data": "clan_don_sel_mu_alpha",
+                "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+            })
+            sel_kb = bot.edit_message.await_args.kwargs["reply_markup"]
+            toggle_cbs = [btn["callback_data"] for row in sel_kb["inline_keyboard"] for btn in row]
+            assert "clan_don_p_mu_alpha_today" in toggle_cbs
+            assert "clan_don_p_mu_alpha_week" in toggle_cbs
+            assert "clan_don_p_mu_alpha_all" in toggle_cbs
+
+            # Toggle to all-time shows 125g (100 real + 25 synthetic)
+            await bot_handlers.handle_callback_query(bot, {
+                "id": "cb_all", "data": "clan_don_p_mu_alpha_all",
+                "from": {"id": 1}, "message": {"chat": {"id": "u_reg"}, "message_id": 10},
+            })
+            all_txt = bot.edit_message.await_args.args[2]
+            assert "УВЕСЬ ЧАС" in all_txt
+            assert "125g" in all_txt
