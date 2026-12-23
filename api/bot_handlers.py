@@ -679,6 +679,10 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
         mu_id = data.replace("clan_don_sel_", "", 1).strip()
         await bot.answer_callback(cb_id, "🔍 Завантажую склад клану...")
+        try:
+            await svc.sync_transactions()
+        except Exception as e:
+            logger.warning("Pre-render clan donation sync failed (sel): %s", e)
         clan_info = await svc.resolve_clan_roster(mu_id)
         if not clan_info:
             err_txt = "⚠️ Не вдалося отримати склад обраного клану. Спробуйте ще раз пізніше."
@@ -708,6 +712,10 @@ async def handle_callback_query(bot: Any, cb: dict):
             return
         mu_id, period = parts[0].strip(), parts[1]
         await bot.answer_callback(cb_id, "🔄 Оновлюю звіт...")
+        try:
+            await svc.sync_transactions()
+        except Exception as e:
+            logger.warning("Pre-render clan donation sync failed (%s): %s", period, e)
         clan_info = await svc.resolve_clan_roster(mu_id)
         if not clan_info:
             await bot.send_message(chat_id, "⚠️ Не вдалося отримати склад обраного клану.")
@@ -1017,6 +1025,10 @@ async def handle_text_message(bot: Any, msg: dict):
             return
         if len(matches) == 1:
             mu_id = matches[0]["mu_id"]
+            try:
+                await svc.sync_transactions()
+            except Exception as e:
+                logger.warning("Pre-render clan donation sync failed (search): %s", e)
             clan_info = await svc.resolve_clan_roster(mu_id)
             if not clan_info:
                 await bot.send_message(

@@ -6,9 +6,11 @@ and atomically writes the active contract state into /share/warera_active_contra
 for WarEra Suite to consume without mixing session cookies into the main addon.
 """
 
+import argparse
 import json
 import logging
 import os
+import sys
 import time
 import urllib.parse
 from datetime import date, datetime, time as dt_time, timedelta, timezone, tzinfo
@@ -25,6 +27,8 @@ logging.basicConfig(
 logger = logging.getLogger("ContractWatcher")
 
 MAX_DONATION_PAGES = 20
+DEFAULT_BACKFILL_MAX_PAGES = 100
+DEFAULT_DONATION_LOOKBACK_HOURS = 192  # 8 days: covers full Kyiv week + buffer
 PAGINATION_DELAY_SEC = 0.35
 
 
@@ -237,20 +241,34 @@ def poll_donations_once(
     country_id: str,
     output_path: Path,
     max_pages: int = MAX_DONATION_PAGES,
-    lookback_hours: int = 48,
+    lookback_hours: int = DEFAULT_DONATION_LOOKBACK_HOURS,
     now_utc: Optional[datetime] = None,
     page_delay_sec: float = PAGINATION_DELAY_SEC,
     force_backfill: bool = False,
+    since_utc: Optional[datetime] = None,
 ) -> int:
-    """Fetches country transactions with cursor pagination back to 00:00 Europe/Kyiv and merges safely."""
+    """Fetches country transactions with cursor pagination and merges safely.
+
+    By default paginates back to 00:00 Europe/Kyiv and retains `lookback_hours` (8 days).
+    When `since_utc` is provided (one-time backfill mode), paginates backward until
+    `createdAt < since_utc` without early-stopping on already-known newer IDs.
+    """
     if not country_id:
         return 0
 
     today_str, today_start_utc = get_kyiv_today_start_utc(now_utc)
-    retention_cutoff = min(
-        today_start_utc - timedelta(hours=24),
-        (now_utc or datetime.now(timezone.utc)) - timedelta(hours=lookback_hours),
-    )
+    if since_utc is not None:
+        stop_boundary_utc = since_utc.astimezone(timezone.utc) if since_utc.tzinfo else since_utc.replace(tzinfo=timezone.utc)
+        retention_cutoff = min(
+            stop_boundary_utc,
+            (now_utc or datetime.now(timezone.utc)) - timedelta(hours=lookback_hours),
+        )
+    else:
+        stop_boundary_utc = today_start_utc
+        retention_cutoff = min(
+            today_start_utc - timedelta(hours=24),
+            (now_utc or datetime.now(timezone.utc)) - timedelta(hours=lookback_hours),
+        )
 
     existing_items, prev_backfill_date, prev_backfill_complete = _load_shared_donations(output_path, country_id)
     existing_by_id: Dict[str, Dict[str, Any]] = {}
@@ -263,7 +281,8 @@ def poll_donations_once(
             existing_no_id.append(it)
 
     needs_backfill = (
-        force_backfill
+        since_utc is not None
+        or force_backfill
         or prev_backfill_date != today_str
         or not prev_backfill_complete
     )
@@ -341,7 +360,7 @@ def poll_donations_once(
                     continue
                 tx_id = _extract_tx_id(it)
                 ts_dt = _extract_tx_ts(it)
-                if ts_dt is not None and ts_dt < today_start_utc:
+                if ts_dt is not None and ts_dt < stop_boundary_utc:
                     variant_reached_boundary = True
                     stop_page = True
                     if ts_dt >= retention_cutoff:
@@ -434,7 +453,35 @@ def poll_donations_once(
     return len(merged_items)
 
 
+def _parse_iso_utc(raw: str) -> datetime:
+    dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="WarEra Contract & Country Donations Watcher")
+    parser.add_argument(
+        "--backfill-since",
+        type=str,
+        default=None,
+        help="Run a one-time country donations backfill back to this ISO-8601 UTC timestamp (e.g. 2026-12-20T22:00:00Z) and exit.",
+    )
+    parser.add_argument(
+        "--max-pages",
+        type=int,
+        default=None,
+        help="Override maximum pagination pages for backfill/poll.",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=None,
+        help="Override delay in seconds between pagination requests.",
+    )
+    args = parser.parse_args()
+
     mu_id = os.getenv("WARERA_MU_ID", "69af3162a583a3b5f9941e71").strip()
     poll_sec = max(15, int(os.getenv("POLL_INTERVAL_SEC", "45") or 45))
     api_url = os.getenv("WARERA_CONTRACT_API_URL", "https://api3.warera.io/trpc/mercenaryContract.getContracts").strip()
@@ -442,10 +489,47 @@ def main() -> None:
 
     donation_country_id = os.getenv("DONATION_COUNTRY_ID", "6813b6d546e731854c7ac865").strip()
     donation_poll_sec = max(60, int(os.getenv("DONATION_POLL_INTERVAL_SEC", "300") or 300))
+    donation_lookback_hours = max(48, int(os.getenv("DONATION_LOOKBACK_HOURS", str(DEFAULT_DONATION_LOOKBACK_HOURS)) or DEFAULT_DONATION_LOOKBACK_HOURS))
+    donation_max_pages = max(1, int(os.getenv("DONATION_MAX_PAGES", str(MAX_DONATION_PAGES)) or MAX_DONATION_PAGES))
     donations_output_path = Path(os.getenv("WARERA_COUNTRY_DONATIONS_FILE", "/share/warera_country_donations.json"))
     tx_api_base = api_url.rsplit("/", 1)[0] if "/" in api_url else "https://api3.warera.io/trpc"
     tx_api_url = os.getenv("WARERA_TX_API_URL", f"{tx_api_base}/transaction.getPaginatedTransactions").strip()
     last_donation_poll = 0.0
+
+    if args.backfill_since:
+        if not os.getenv("WARERA_COOKIE", "").strip():
+            logger.error("WARERA_COOKIE is empty — cannot run backfill.")
+            sys.exit(1)
+        try:
+            since_dt = _parse_iso_utc(args.backfill_since)
+        except ValueError as e:
+            logger.error("Invalid --backfill-since timestamp '%s': %s", args.backfill_since, e)
+            sys.exit(1)
+        bf_pages = max(1, args.max_pages if args.max_pages is not None else DEFAULT_BACKFILL_MAX_PAGES)
+        bf_delay = max(0.0, args.delay if args.delay is not None else 0.5)
+        logger.info(
+            "Starting one-time donations backfill: country=%s since=%s max_pages=%d delay=%.2fs lookback=%dh output=%s",
+            donation_country_id,
+            since_dt.isoformat(),
+            bf_pages,
+            bf_delay,
+            donation_lookback_hours,
+            donations_output_path,
+        )
+        with httpx.Client(timeout=20.0) as client:
+            total = poll_donations_once(
+                client,
+                tx_api_url,
+                donation_country_id,
+                donations_output_path,
+                max_pages=bf_pages,
+                lookback_hours=donation_lookback_hours,
+                page_delay_sec=bf_delay,
+                force_backfill=True,
+                since_utc=since_dt,
+            )
+        logger.info("One-time donations backfill finished: total_items=%d in %s", total, donations_output_path)
+        return
 
     if not os.getenv("WARERA_COOKIE", "").strip():
         logger.warning("WARERA_COOKIE порожній — очікуємо заповнення в конфігурації аддона.")
@@ -458,7 +542,15 @@ def main() -> None:
                     now_mono = time.monotonic()
                     if donation_country_id and (now_mono - last_donation_poll) >= donation_poll_sec:
                         last_donation_poll = now_mono
-                        poll_donations_once(client, tx_api_url, donation_country_id, donations_output_path)
+                        poll_donations_once(
+                            client,
+                            tx_api_url,
+                            donation_country_id,
+                            donations_output_path,
+                            max_pages=args.max_pages if args.max_pages is not None else donation_max_pages,
+                            lookback_hours=donation_lookback_hours,
+                            page_delay_sec=args.delay if args.delay is not None else PAGINATION_DELAY_SEC,
+                        )
             except Exception as e:
                 logger.error(f"Poll error: {e}")
             time.sleep(poll_sec)

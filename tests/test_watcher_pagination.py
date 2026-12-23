@@ -156,3 +156,79 @@ def test_watcher_max_pages_guard_and_error_preserves_existing_file(tmp_path):
         )
         assert res == 0
         assert out.read_text(encoding="utf-8") == saved_before
+
+
+def test_watcher_backfill_since_monday_and_8day_retention(tmp_path):
+    """One-time backfill with `since_utc` crosses today's midnight all the way back to Monday 00:00 Kyiv
+    (2026-12-20T22:00:00Z), and default 8-day retention keeps those items on subsequent normal polls."""
+    now_utc = datetime(2026, 12, 23, 19, 30, tzinfo=timezone.utc)
+    monday_start_utc = datetime(2026, 12, 20, 22, 0, tzinfo=timezone.utc)
+    out = tmp_path / "donations.json"
+
+    # Pre-seed a newer Wed tx to confirm backfill does NOT early-stop on known IDs
+    watcher.write_shared_donations(
+        out,
+        "c_ua",
+        [{"_id": "tx_wed_known", "createdAt": "2026-12-23T10:00:00Z", "money": 10}],
+        backfill_date="2026-12-23",
+        backfill_complete=True,
+    )
+
+    client = MagicMock()
+    client.get.side_effect = [
+        _make_resp(
+            200,
+            [
+                {"_id": "tx_wed_known", "createdAt": "2026-12-23T10:00:00Z", "money": 10},
+                {"_id": "tx_tue", "createdAt": "2026-12-22T12:00:00Z", "money": 20},
+            ],
+            next_cursor="c2",
+        ),
+        _make_resp(
+            200,
+            [
+                {"_id": "tx_mon", "createdAt": "2026-12-21T08:00:00Z", "money": 50},
+                {"_id": "tx_sun_old", "createdAt": "2026-12-20T21:55:00Z", "money": 99},
+            ],
+            next_cursor="c3",
+        ),
+    ]
+
+    count = watcher.poll_donations_once(
+        client,
+        "https://api3.warera.io/trpc/transaction.getPaginatedTransactions",
+        "c_ua",
+        out,
+        max_pages=10,
+        page_delay_sec=0.0,
+        since_utc=monday_start_utc,
+        now_utc=now_utc,
+    )
+    assert client.get.call_count == 2
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert [it["_id"] for it in saved["items"]] == ["tx_wed_known", "tx_tue", "tx_mon", "tx_sun_old"]
+    assert count == 4
+
+    # Subsequent normal poll with default 8-day (192h) retention MUST retain tx_mon & tx_tue
+    client_inc = MagicMock()
+    client_inc.get.side_effect = [
+        _make_resp(
+            200,
+            [
+                {"_id": "tx_wed_new", "createdAt": "2026-12-23T19:00:00Z", "money": 5},
+                {"_id": "tx_wed_known", "createdAt": "2026-12-23T10:00:00Z", "money": 10},
+            ],
+            next_cursor="c2",
+        ),
+    ]
+    count_after = watcher.poll_donations_once(
+        client_inc,
+        "https://api3.warera.io/trpc/transaction.getPaginatedTransactions",
+        "c_ua",
+        out,
+        now_utc=now_utc,
+        page_delay_sec=0.0,
+    )
+    assert count_after == 5
+    saved_after = json.loads(out.read_text(encoding="utf-8"))
+    assert [it["_id"] for it in saved_after["items"]] == ["tx_wed_new", "tx_wed_known", "tx_tue", "tx_mon", "tx_sun_old"]

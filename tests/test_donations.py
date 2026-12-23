@@ -705,3 +705,61 @@ async def test_clan_search_roster_cache_and_telegram_flow(tmp_path):
             all_txt = bot.edit_message.await_args.args[2]
             assert "УВЕСЬ ЧАС" in all_txt
             assert "125g" in all_txt
+
+
+@pytest.mark.anyio
+async def test_sync_ingests_other_clans_and_isolates_own_mu_reports(tmp_path, monkeypatch, caplog):
+    """Regression: donations from other clans (e.g., MONOLITH) MUST be ingested into SQLite
+    while keeping our own MU's daily/weekly reports isolated to `self.mu_id`."""
+    import logging
+    import sys
+    from pathlib import Path
+
+    watcher_dir = str(Path(__file__).resolve().parent.parent / "warera_contract_watcher")
+    if watcher_dir not in sys.path:
+        sys.path.insert(0, watcher_dir)
+    from watcher import write_shared_donations
+
+    db = DonationDB(db_path=tmp_path / "donations_multi_clan.db")
+    shared_file = tmp_path / "warera_country_donations.json"
+    now_dt = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    # Ensure both tx land on 23.12.26 Kyiv time while keeping file fresh
+    write_shared_donations(shared_file, "c_ua", [
+        {"_id": "tx_ours", "transactionType": "donation", "buyerId": "u_ours", "sellerCountryId": "c_ua", "money": 30, "createdAt": now_dt.isoformat().replace("+00:00", "Z")},
+        {"_id": "tx_mono", "transactionType": "donation", "buyerId": "u_mono", "sellerCountryId": "c_ua", "money": 75, "createdAt": now_dt.isoformat().replace("+00:00", "Z")},
+    ])
+    # Update file timestamp to be fresh without changing tx createdAt
+    import json
+    payload = json.loads(shared_file.read_text(encoding="utf-8"))
+    payload["updated_at"] = now_iso
+    shared_file.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("WARERA_COUNTRY_DONATIONS_FILE", str(shared_file))
+
+    client = MagicMock()
+    client.close = AsyncMock()
+    client.get_military_unit = AsyncMock(return_value={"members": ["u_ours"]})
+    client.get_user_name = AsyncMock(side_effect=lambda uid, fallback="": {"u_ours": "OurGuy", "u_mono": "MonoGuy"}.get(uid, fallback))
+    client.call_trpc = AsyncMock(side_effect=AssertionError("Should use fresh shared file"))
+
+    svc = DonationMonitorService(db=db, client=client)
+    with patch("donation_service.config.DONATION_COUNTRY_ID", "c_ua"), \
+         patch("donation_service.config.DONATION_MU_ID", "mu_ours"):
+        inserted = await svc.sync_transactions()
+        assert inserted == 2
+
+        # Own MU daily report MUST contain only OurGuy (30g), NOT MonoGuy (75g)
+        own_daily = svc.build_daily_report(date(2026, 12, 23))
+        assert "OurGuy" in own_daily and "30g" in own_daily
+        assert "MonoGuy" not in own_daily and "75g" not in own_daily
+
+        # Querying MONOLITH MUST return real 75g total + diagnostic log
+        with caplog.at_level(logging.INFO, logger="WarEraDonationDB"):
+            mono_report = svc.build_clan_report(
+                {"mu_id": "mu_mono", "name": "MONOLITH", "tag": "MONO", "roster": {"u_mono": "MonoGuy", "u_mono_zero": "IdleMono"}},
+                period="today",
+                local_date=date(2026, 12, 23),
+            )
+        assert "MonoGuy" in mono_report and "75g" in mono_report
+        assert "IdleMono" in mono_report and "0g" in mono_report
+        assert any("roster_size=2 matched_tx_rows=1 matched_users=1" in r.message for r in caplog.records)

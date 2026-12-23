@@ -7,12 +7,15 @@ and sent report keys (`daily:YYYY-MM-DD`, `weekly:YYYY-Www`).
 from contextlib import closing
 from datetime import datetime, timezone
 from decimal import Decimal
+import logging
 from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional
 
 from data_manager import get_data_file
 from donation_adapter import DonationRecord
+
+logger = logging.getLogger("WarEraDonationDB")
 
 
 def get_donations_db_path() -> Path:
@@ -339,6 +342,7 @@ class DonationDB:
         unique_ids = list({str(uid).strip() for uid in user_ids if str(uid).strip()})
         totals: Dict[str, Decimal] = {}
         names: Dict[str, str] = {}
+        matched_tx_rows = 0
 
         if unique_ids:
             # Chunk IN-clause parameters to stay well below SQLite's bind variable limit (999)
@@ -363,12 +367,21 @@ class DonationDB:
                     query += " ORDER BY donated_at_utc ASC"
 
                     for row in conn.execute(query, params).fetchall():
+                        matched_tx_rows += 1
                         uid = row["user_id"]
                         totals[uid] = totals.get(uid, Decimal("0")) + Decimal(row["amount"])
                         if row["username_snapshot"]:
                             names[uid] = row["username_snapshot"]
                         elif uid not in names:
                             names[uid] = uid
+
+        logger.info(
+            "Clan donation query: country=%s roster_size=%d matched_tx_rows=%d matched_users=%d",
+            country_id,
+            len(unique_ids),
+            matched_tx_rows,
+            len(totals),
+        )
 
         if roster:
             for uid, uname in roster.items():

@@ -145,12 +145,15 @@ def extract_transactions_page(raw_data: Any) -> Tuple[List[Dict[str, Any]], Opti
 def parse_country_donation(
     raw_tx: Dict[str, Any],
     target_country_id: str,
-    mu_member_ids: Set[str],
-    mu_id: str,
+    mu_member_ids: Optional[Set[str]] = None,
+    mu_id: str = "",
 ) -> Optional[DonationRecord]:
     """
     Converts a raw transaction dict into a `DonationRecord` iff it is a valid
-    country treasury donation from a member of `mu_member_ids` to `target_country_id`.
+    country treasury donation to `target_country_id`.
+    If `mu_member_ids` is provided, also restricts to members of `mu_member_ids`.
+    When `mu_member_ids` is None, accepts donations from any clan in the country
+    so cross-clan lookups have complete data.
     """
     if not isinstance(raw_tx, dict):
         return None
@@ -205,7 +208,9 @@ def parse_country_donation(
         or raw_tx.get("fromId")
     )
     user_id = _extract_id(raw_user)
-    if not user_id or user_id not in mu_member_ids:
+    if not user_id:
+        return None
+    if mu_member_ids is not None and user_id not in mu_member_ids:
         return None
 
     username_snapshot: Optional[str] = None
@@ -239,11 +244,13 @@ def parse_country_donation(
         logger.warning("Donation tx %s has unparseable timestamp; keys=%s", tx_id, sorted(raw_tx.keys()))
         return None
 
+    tx_mu_id = _extract_id(raw_tx.get("muId") or raw_tx.get("mu") or raw_tx.get("militaryUnitId")) or str(mu_id or "")
+
     return DonationRecord(
         transaction_id=tx_id,
         user_id=user_id,
         username_snapshot=username_snapshot,
-        mu_id=str(mu_id),
+        mu_id=tx_mu_id,
         country_id=country_id,
         amount=amount,
         currency="gold",
@@ -256,12 +263,14 @@ def parse_country_donation(
 def parse_cumulative_country_donation(
     raw_doc: Dict[str, Any],
     target_country_id: str,
-    mu_member_ids: Set[str],
+    mu_member_ids: Optional[Set[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Parses a cumulative record from `donation.getManyPaginated`:
     `{_id, userId, countryId, muId, partyId, amount, createdAt, updatedAt}`.
-    Excludes MU/party donations (`muId != null` or `partyId != null`) and non-members.
+    Excludes MU/party donations (`muId != null` or `partyId != null`).
+    If `mu_member_ids` is provided, also restricts to those members; when None,
+    accepts cumulative country donations from any user in the target country.
     """
     if not isinstance(raw_doc, dict):
         return None
@@ -274,7 +283,9 @@ def parse_cumulative_country_donation(
 
     if raw_doc.get("muId") is not None or raw_doc.get("partyId") is not None:
         return None
-    if country_id != str(target_country_id) or user_id not in mu_member_ids:
+    if country_id != str(target_country_id):
+        return None
+    if mu_member_ids is not None and user_id not in mu_member_ids:
         return None
 
     amount = _parse_decimal_amount(raw_doc)

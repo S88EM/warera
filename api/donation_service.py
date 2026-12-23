@@ -303,16 +303,18 @@ class DonationMonitorService:
                 rec = parse_country_donation(
                     raw_tx=raw_tx,
                     target_country_id=self.country_id,
-                    mu_member_ids=member_ids,
-                    mu_id=self.mu_id,
+                    mu_member_ids=None,
+                    mu_id="",
                 )
                 if rec is not None:
-                    if not rec.username_snapshot and rec.user_id in roster:
+                    resolved_mu_id = self.mu_id if rec.user_id in member_ids else rec.mu_id
+                    resolved_name = rec.username_snapshot or roster.get(rec.user_id)
+                    if resolved_mu_id != rec.mu_id or resolved_name != rec.username_snapshot:
                         rec = DonationRecord(
                             transaction_id=rec.transaction_id,
                             user_id=rec.user_id,
-                            username_snapshot=roster[rec.user_id],
-                            mu_id=rec.mu_id,
+                            username_snapshot=resolved_name,
+                            mu_id=resolved_mu_id,
                             country_id=rec.country_id,
                             amount=rec.amount,
                             currency=rec.currency,
@@ -368,18 +370,21 @@ class DonationMonitorService:
 
             to_insert: List[DonationRecord] = []
             matched_count = 0
+            own_mu_count = 0
             already_stored = 0
             skipped_synthetic = 0
             for raw_tx in items:
                 rec = parse_country_donation(
                     raw_tx=raw_tx,
                     target_country_id=self.country_id,
-                    mu_member_ids=member_ids,
-                    mu_id=self.mu_id,
+                    mu_member_ids=None,
+                    mu_id="",
                 )
                 if rec is None:
                     continue
                 matched_count += 1
+                if rec.user_id in member_ids:
+                    own_mu_count += 1
                 if self.db.has_transaction(rec.transaction_id):
                     already_stored += 1
                     continue
@@ -390,12 +395,14 @@ class DonationMonitorService:
                 ):
                     skipped_synthetic += 1
                     continue
-                if not rec.username_snapshot and rec.user_id in roster:
+                resolved_mu_id = self.mu_id if rec.user_id in member_ids else rec.mu_id
+                resolved_name = rec.username_snapshot or roster.get(rec.user_id)
+                if resolved_mu_id != rec.mu_id or resolved_name != rec.username_snapshot:
                     rec = DonationRecord(
                         transaction_id=rec.transaction_id,
                         user_id=rec.user_id,
-                        username_snapshot=roster[rec.user_id],
-                        mu_id=rec.mu_id,
+                        username_snapshot=resolved_name,
+                        mu_id=resolved_mu_id,
                         country_id=rec.country_id,
                         amount=rec.amount,
                         currency=rec.currency,
@@ -407,9 +414,10 @@ class DonationMonitorService:
 
             inserted = self.db.insert_donations(to_insert) if to_insert else 0
             logger.info(
-                "Shared donations sync: read=%d matched=%d already_stored=%d skipped_synthetic=%d inserted=%d",
+                "Shared donations sync: read=%d matched=%d (own_mu=%d) already_stored=%d skipped_synthetic=%d inserted=%d",
                 len(items),
                 matched_count,
+                own_mu_count,
                 already_stored,
                 skipped_synthetic,
                 inserted,
@@ -492,7 +500,7 @@ class DonationMonitorService:
                 break
 
             for raw_doc in items:
-                parsed = parse_cumulative_country_donation(raw_doc, self.country_id, member_ids)
+                parsed = parse_cumulative_country_donation(raw_doc, self.country_id, None)
                 if parsed is None:
                     continue
 
@@ -501,6 +509,7 @@ class DonationMonitorService:
                 upd_utc = parsed["updated_at_utc"]
                 crt_utc = parsed["created_at_utc"]
                 prev_amt = self.db.get_baseline(self.country_id, uid)
+                doc_mu_id = self.mu_id if uid in member_ids else ""
 
                 if prev_amt is None:
                     self.db.set_baseline(self.country_id, uid, total_amt, upd_utc)
@@ -511,7 +520,7 @@ class DonationMonitorService:
                                 transaction_id=f"don_{parsed['doc_id']}_{total_amt}",
                                 user_id=uid,
                                 username_snapshot=roster.get(uid, uid),
-                                mu_id=self.mu_id,
+                                mu_id=doc_mu_id,
                                 country_id=self.country_id,
                                 amount=total_amt,
                                 currency="gold",
@@ -528,7 +537,7 @@ class DonationMonitorService:
                             transaction_id=f"don_{parsed['doc_id']}_{total_amt}",
                             user_id=uid,
                             username_snapshot=roster.get(uid, uid),
-                            mu_id=self.mu_id,
+                            mu_id=doc_mu_id,
                             country_id=self.country_id,
                             amount=delta,
                             currency="gold",
